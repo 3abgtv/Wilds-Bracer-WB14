@@ -2,7 +2,7 @@
 
 **Monster Hunter Wilds (Retail)** All-14-Weapons Boost Bracer (`增幅护腕`) framework & weapon plugins — modeled on the battle-tested L0/L1/L2 carrier-riding architecture of `LongSwordBoost` / `ChargeBladeBoost` (`0` `SKIP_ORIGINAL`, native `checkCommandResult` / `checkCancelMotion` / `makeActualAttackParam` / `HitController` hooks, isolated `.motbank.4` + `DynamicMotionBank`).
 
-> **Current Status (`v0.9.3-test`)**: Shared L0 Boost runtime, D2D HUD, interactive key rebinding + JSON config persistence, hybrid native + action-token pre-input engine, L0 smooth motion player (`CrossFade + Smooth`, two-phase carrier commit, `ActionRootTransRate` guard, 1-frame stale-frame barrier, weapon constraint guard), and **`Wp10` Insect Glaive (操虫棍)** are implemented and verified offline in both Lua 5.1 and Lua 5.4. Pre-built test bundles (including working prerequisites) are published in **GitHub Releases**.
+> **Current Status (`v0.9.4-test`)**: Shared L0 Boost runtime, D2D HUD (with `[Key] UI` hint), independent tabbed ImGui Settings Window + automatic unused-key detection, interactive key rebinding + JSON config persistence, hybrid native + action-token pre-input engine, L0 smooth motion player (`CrossFade + Smooth`, two-phase carrier commit, `ActionRootTransRate` guard, 1-frame stale-frame barrier, weapon constraint guard), and **`Wp10` Insect Glaive (操虫棍)** are implemented and verified offline across both standalone and all-in-one packages in Lua 5.1 and Lua 5.4. Pre-built test bundles (including working prerequisites) are published in **GitHub Releases**.
 > **Roadmap**: `Wp03` Long Sword & `Wp09` Charge Blade (plus the remaining 11 weapons) will be natively implemented into `wb14` on top of this shared L0 pre-input & `checkCommandResult` platform.
 
 ---
@@ -13,7 +13,7 @@
 
 ### 方式一：一键测试整合包（推荐初次测试）
 1. 确保游戏完全关闭（`MonsterHunterWilds.exe` 未运行）。
-2. 从 Release 下载 **`WB14-QuickTest-Bundle-v0.9.3.zip`**，直接解压到游戏根目录（与 `MonsterHunterWilds.exe` 同级）。
+2. 从 Release 下载 **`WB14-QuickTest-Bundle-v0.9.4.zip`**，直接解压到游戏根目录（与 `MonsterHunterWilds.exe` 同级）。
    - 已包含兼容的 **REFramework (`dinput8.dll` 2026-11-04 / `f00d6bee`)**、**REFramework-D2D**、`LooseFileLoader_Enabled=true` 预设，以及 `WB14` 全武器整合包（当前激活 `Wp10` 操虫棍）。
    - 如果你已有自己配置好的 `re2_fw_config.txt` 并选择不覆盖它，请在进游戏后按 `Insert` 打开菜单，手动勾选 `LooseFileLoader -> Enable Loose File Loader`。
 3. 进游戏装备 **操虫棍** 进入训练场或任务即可测试；需要卸载时可在游戏根目录运行 `uninstall_wb14_test.ps1`。
@@ -27,9 +27,9 @@
 
 ---
 
-## 默认键位与菜单改键 / Controls & Rebinding
+## 默认键位与独立设置窗口 / Controls & Standalone UI
 
-默认键位对齐 Ascendance Beta 习惯，同时支持在游戏内按 `Insert` 打开 **`Script Generated UI -> 增幅护腕全武器平台 (WB14) -> 按键设置 / Controls`** 实时改键、开关组合键及切换手柄预设（自动保存至 `wb14_<tag>_config.json`）：
+默认键位对齐 Ascendance Beta 习惯，进游戏会自动扫描 `app.GameInputManager` 并选择一个**未被游戏与 WB14 占用的空闲快捷键**（默认从 `F8/F7/F6/F9/...` 挑选，并在 HUD 旁显示 `[热键] UI`），直接按下即可独立唤起 **多标签设置窗口**（也可在 `Insert -> Script Generated UI` 点击打开），支持实时改键、开关组合键、切换手柄预设与一键重新扫描（自动保存至 `wb14_<tag>_config.json`）：
 
 | 功能 | 键鼠默认 | 手柄默认 |
 |---|---|---|

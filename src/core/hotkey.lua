@@ -1,13 +1,17 @@
 -- MODULE core/hotkey
 do
 local initialize=(function()
--- Full VK keybind registry, interactive menu capture, conflict checks, and ImGui controls.
+-- Full VK keybind registry, automatic unused-key detection, interactive menu capture, conflict checks, and ImGui controls.
 return function(mod)
     local key={
-        defaults={boost_key=0x47,driver_key=0x5A,reset_key=0x08},
+        defaults={boost_key=0x47,driver_key=0x5A,reset_key=0x08,ui_toggle_key=0x77},
+        ui_candidates={0x77,0x76,0x75,0x78,0x79,0x74,0x7A,0x24,0x23,0x21,0x22,0xDD,0xDB,0xDC,0x6F,0x6A,0x6D,0x6B,0x4F,0x50},
         names={},
         codes={},
         game_map=nil,
+        all_game_map=nil,
+        auto_detect_info=nil,
+        _auto_scanned_game=false,
         next_scan=0,
         capture=nil,
         release_required=false,
@@ -66,6 +70,9 @@ return function(mod)
 
     function key.cancel()
         key.capture=nil
+        if mod.input then
+            mod.input.prev_esc_key=key.down(0x1B)
+        end
     end
 
     function key.get(slot,weapon_id)
@@ -89,11 +96,15 @@ return function(mod)
         else
             mod.cfg[targetSlot]=code
         end
+        if targetSlot=="ui_toggle_key" then
+            mod.cfg.ui_key_auto=false
+        end
         key.cancel()
         key.release_required=true
         if mod.input then
             mod.input.buf=nil
             mod.input.pending_boost=nil
+            mod.input.prev_ui_key=true
         end
         return true
     end
@@ -112,24 +123,7 @@ return function(mod)
         if mod.input then
             mod.input.buf=nil
             mod.input.pending_boost=nil
-        end
-        return true
-    end
-
-    function key.reset_all()
-        for slot,def in pairs(key.defaults) do
-            mod.cfg[slot]=def
-        end
-        mod.cfg.weapon_keys={}
-        mod.cfg.enable_driver_chord=true
-        mod.cfg.enable_driver_hotkey=true
-        mod.cfg.pad_boost_preset=1
-        mod.cfg.pad_driver_preset=1
-        key.cancel()
-        key.release_required=true
-        if mod.input then
-            mod.input.buf=nil
-            mod.input.pending_boost=nil
+            mod.input.prev_ui_key=true
         end
         return true
     end
@@ -203,31 +197,131 @@ return function(mod)
         local values=assert(mgr:call("get_MkbPlayerGameKeyDefData")):call("get_Values")
         local cnt=values:call("get_Count")
         assert(type(cnt)=="number" and cnt>0 and cnt<=512)
-        local map={}
+        local coreMap,allMap={},{}
         for i=0,cnt-1 do
             local v=values:call("get_Item",i)
             local cname=mkbEnum[v:call("get_Define")]
-            if is_core_command(cname) then
+            if cname and not cname:match("^DUMMY_") and cname~="MAX" then
                 local keys=v:call("get_Key")
                 local ksz=keys:get_size()
                 for j=0,ksz-1 do
                     local guid=keys:get_element(j):call("ToString")
                     local code=guid~=empty and physical[guid]
-                    if code and not map[code] then map[code]=cname end
+                    if code then
+                        if not allMap[code] then allMap[code]=cname end
+                        if is_core_command(cname) and not coreMap[code] then
+                            coreMap[code]=cname
+                        end
+                    end
                 end
             end
         end
-        return map
+        return coreMap,allMap
     end
 
     function key.refresh_game_bindings(force)
         local now=os.clock()
         if not force and now<key.next_scan then return end
         key.next_scan=now+10.0
-        local ok,map=pcall(read_game_bindings)
-        if ok and type(map)=="table" then
-            key.game_map=map
+        local ok,coreMap,allMap=pcall(read_game_bindings)
+        if ok and type(coreMap)=="table" then
+            key.game_map=coreMap
+            key.all_game_map=type(allMap)=="table" and allMap or coreMap
         end
+    end
+
+    function key.is_used(code,exclude_slot)
+        if code==0x2D or code==0x1B then
+            return true,"System"
+        end
+        if key.all_game_map and key.all_game_map[code] then
+            return true,"Game:"..tostring(key.all_game_map[code])
+        end
+        for _,s in ipairs({"boost_key","driver_key","reset_key","ui_toggle_key"}) do
+            if s~=exclude_slot and mod.cfg[s]==code then
+                return true,"WB14:"..s
+            end
+        end
+        if type(mod.cfg.weapon_keys)=="table" then
+            for wid,slots in pairs(mod.cfg.weapon_keys) do
+                if type(slots)=="table" then
+                    for s,sc in pairs(slots) do
+                        if s~=exclude_slot and sc==code then
+                            return true,"WB14:"..tostring(wid).."."..tostring(s)
+                        end
+                    end
+                end
+            end
+        end
+        return false,nil
+    end
+
+    function key.auto_detect_ui_key(force)
+        key.refresh_game_bindings(force~=false)
+        local picked=nil
+        for _,c in ipairs(key.ui_candidates) do
+            if key.valid(c) and not key.is_used(c,"ui_toggle_key") then
+                picked=c
+                break
+            end
+        end
+        if not picked then
+            for _,c in ipairs(key.codes) do
+                if c~=0x04 and c~=0x05 and c~=0x06 and not key.is_used(c,"ui_toggle_key") then
+                    picked=c
+                    break
+                end
+            end
+        end
+        picked=picked or key.defaults.ui_toggle_key
+        local cnt=0
+        if key.all_game_map then
+            for _ in pairs(key.all_game_map) do cnt=cnt+1 end
+        end
+        mod.cfg.ui_toggle_key=picked
+        mod.cfg.ui_key_auto=true
+        key.release_required=false
+        key.auto_detect_info={
+            key=picked,
+            scanned_game=(key.all_game_map~=nil),
+            game_keys_count=cnt,
+        }
+        key._auto_scanned_game=(key.all_game_map~=nil)
+        if mod.save_config then mod.save_config() end
+        return picked,key.auto_detect_info
+    end
+
+    function key.ensure_auto_ui_key()
+        if mod.cfg.ui_key_auto==false then return false end
+        local cur=mod.cfg.ui_toggle_key
+        local invalid=not key.valid(cur)
+        local used=(not invalid) and key.is_used(cur,"ui_toggle_key")
+        local freshGame=(not key._auto_scanned_game) and (key.all_game_map~=nil)
+        if invalid or used or freshGame then
+            key.auto_detect_ui_key(false)
+            return true
+        end
+        return false
+    end
+
+    function key.reset_all()
+        for slot,def in pairs(key.defaults) do
+            mod.cfg[slot]=def
+        end
+        mod.cfg.weapon_keys={}
+        mod.cfg.enable_driver_chord=true
+        mod.cfg.enable_driver_hotkey=true
+        mod.cfg.pad_boost_preset=1
+        mod.cfg.pad_driver_preset=1
+        mod.cfg.ui_key_auto=true
+        key.cancel()
+        key.auto_detect_ui_key(false)
+        key.release_required=true
+        if mod.input then
+            mod.input.buf=nil
+            mod.input.pending_boost=nil
+        end
+        return true
     end
 
     function key.conflict(slot,weapon_id)
@@ -235,23 +329,36 @@ return function(mod)
         local bk=key.get("boost_key",wp)
         local dk=key.get("driver_key",wp)
         local rk=key.get("reset_key",wp)
+        local uk=key.get("ui_toggle_key",wp)
         if slot=="driver_key" then
             if dk==bk then return "boost_key" end
+            if dk==uk then return "ui_toggle_key" end
             if key.game_map and key.game_map[dk] then return key.game_map[dk] end
         elseif slot=="reset_key" then
             if rk==bk then return "boost_key" end
             if rk==dk then return "driver_key" end
+            if rk==uk then return "ui_toggle_key" end
             if key.game_map and key.game_map[rk] then return key.game_map[rk] end
         elseif slot=="boost_key" then
+            if bk==uk then return "ui_toggle_key" end
             if key.game_map and key.game_map[bk] then return key.game_map[bk] end
+        elseif slot=="ui_toggle_key" then
+            if uk==bk then return "boost_key" end
+            if uk==dk then return "driver_key" end
+            if uk==rk then return "reset_key" end
+            if key.all_game_map and key.all_game_map[uk] then return key.all_game_map[uk] end
         end
         return nil
     end
 
-    local function draw_slot(t,slot,label,idTag)
+    local function draw_slot(t,slot,label,idTag,withAutoDetect)
         local curCode=key.get(slot)
         local capturing=key.capture and key.capture.slot==slot and not key.capture.weapon_id
-        imgui.text(label..": "..key.name(curCode,key.defaults[slot]))
+        local suffix=""
+        if slot=="ui_toggle_key" then
+            suffix=(mod.cfg.ui_key_auto~=false) and (" "..(t.ui_auto_tag or "[Auto]")) or (" "..(t.ui_custom_tag or "[Custom]"))
+        end
+        imgui.text(label..": "..key.name(curCode,key.defaults[slot])..suffix)
         if capturing then
             imgui.text(t.key_wait or "Press a new key; Esc cancels")
             if imgui.button((t.key_cancel or "Cancel").."###WB14_KCancel_"..idTag) then
@@ -260,6 +367,13 @@ return function(mod)
         elseif not key.capture then
             if imgui.button((t.key_change or "Rebind").."###WB14_KChange_"..idTag) then
                 key.begin(slot)
+            end
+            if withAutoDetect then
+                if imgui.same_line then imgui.same_line() end
+                if imgui.button((t.ui_auto_detect or "Auto-Detect Unused Key").."###WB14_KAuto_"..idTag) then
+                    key.auto_detect_ui_key(true)
+                    return true
+                end
             end
             if imgui.same_line then imgui.same_line() end
             if imgui.button((t.key_reset or "Reset").."###WB14_KReset_"..idTag) then
@@ -274,10 +388,20 @@ return function(mod)
         local changed=false
         if key.poll() then changed=true end
 
-        if draw_slot(t,"boost_key",t.boost_key or "Boost Hotkey","Boost") then changed=true end
-        if draw_slot(t,"driver_key",t.driver_key or "Boost Driver Key","Driver") then changed=true end
-        if draw_slot(t,"reset_key",t.reset_key or "Emergency Reset Key","Reset") then changed=true end
+        if draw_slot(t,"ui_toggle_key",t.ui_toggle_key or "Standalone UI Key","UI",true) then changed=true end
+        if key.auto_detect_info and imgui.text then
+            local info=key.auto_detect_info
+            local scanTag=info.scanned_game and ("scanned "..tostring(info.game_keys_count or 0).." game keys") or "offline fallback"
+            imgui.text("  ("..scanTag..")")
+        end
+        if draw_slot(t,"boost_key",t.boost_key or "Boost Hotkey","Boost",false) then changed=true end
+        if draw_slot(t,"driver_key",t.driver_key or "Boost Driver Key","Driver",false) then changed=true end
+        if draw_slot(t,"reset_key",t.reset_key or "Emergency Reset Key","Reset",false) then changed=true end
 
+        local uc=key.conflict("ui_toggle_key")
+        if uc then
+            imgui.text((t.key_conflict or "Conflict detected: ")..tostring(uc).." ("..(t.ui_toggle_key or "UI Key")..")")
+        end
         local bc=key.conflict("boost_key")
         if bc then
             imgui.text((t.key_conflict or "Conflict detected: ")..tostring(bc).." ("..(t.boost_key or "Boost")..")")

@@ -20,7 +20,7 @@ ASSETS_DIR = WB14_ROOT / "assets"
 DIST_DIR = WB14_ROOT / "dist"
 HUD_DIR = WB14_ROOT.parent / "phase2" / "local" / "ui025000" / "hud"
 
-VERSION = "0.9.3"
+VERSION = "0.9.4"
 
 CORE_MODULES = [
     "core/native.lua",
@@ -83,6 +83,7 @@ def assemble_lua(weapon_keys: list[str], script_tag: str, global_key: str) -> st
         f"    STATUS_FILE='wb14_{script_tag}_status.json',",
         "    cfg={enabled=true,language='zh',boost_hud=true,hud_scale=1.0,hud_x=0,hud_y=0,",
         "        input_buffer=0.35,boost_key=0x47,driver_key=0x5A,reset_key=0x08,",
+        "        ui_toggle_key=0x77,ui_key_auto=true,ui_show_hint=true,ui_tab=1,",
         "        enable_driver_chord=true,enable_driver_hotkey=true,",
         "        pad_boost_preset=1,pad_driver_preset=1,weapon_keys={},",
         "        boost_status=true,boost_focus=true,boost_prolonger=true},",
@@ -144,18 +145,19 @@ def build_package(weapon_keys: list[str], zip_name: str, script_path: str, mod_n
     }
 
 
-def build_target(weapon: str | None = None, build_all: bool = False) -> dict:
+def build_target(weapon: str | None = None, build_all: bool = False, build_all_standalones: bool = False) -> dict:
     manifest = {}
-    if weapon:
-        assert weapon in WEAPON_REGISTRY, f"Unknown weapon: {weapon}"
-        w = WEAPON_REGISTRY[weapon]
-        manifest[weapon] = build_package(
-            [weapon],
+    standalone_keys = sorted(WEAPON_REGISTRY.keys()) if build_all_standalones else ([weapon] if weapon else [])
+    for wk in standalone_keys:
+        assert wk in WEAPON_REGISTRY, f"Unknown weapon: {wk}"
+        w = WEAPON_REGISTRY[wk]
+        manifest[wk] = build_package(
+            [wk],
             w["standalone_zip"],
             w["standalone_script"],
             w["mod_name"],
             w["description"],
-            weapon,
+            wk,
             f"WildsBracer_{w['code']}",
         )
     if build_all:
@@ -181,9 +183,9 @@ def main():
     ap.add_argument("--all", action="store_true", help="Build unified All-Weapons bundle")
     args = ap.parse_args()
     if not args.weapon and not args.all:
-        res = build_target("wp10", True)
+        res = build_target(None, True, True)
     else:
-        res = build_target(args.weapon, args.all)
+        res = build_target(args.weapon, args.all, False)
     for k, info in res.items():
         print(f"BUILT [{k}]: {Path(info['zip']).name} ({info['file_count']} files, {info['zip_bytes']} B, sha256={info['sha256'][:16]}...)")
 

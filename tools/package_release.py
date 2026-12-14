@@ -26,7 +26,7 @@ WB14_ROOT = Path(__file__).resolve().parent.parent
 if str(WB14_ROOT) not in sys.path:
     sys.path.insert(0, str(WB14_ROOT))
 
-from build import DIST_DIR, VERSION, build_target
+from build import DIST_DIR, VERSION, WEAPON_REGISTRY, build_target
 
 REF_ZIP = Path(r"D:\Download\REFramework.zip")
 D2D_DLL = Path(r"E:\SteamLibrary\steamapps\common\MonsterHunterWilds\reframework\plugins\reframework-d2d.dll")
@@ -155,11 +155,10 @@ def package_release(tag: str | None = None) -> dict:
     assert REF_ZIP.is_file(), f"Missing prerequisite REFramework archive: {REF_ZIP}"
     assert D2D_DLL.is_file(), f"Missing REFramework-D2D plugin: {D2D_DLL}"
 
-    # Ensure WB14 zips are up to date
-    build_target("wp10", True)
-    wp10_zip = DIST_DIR / "WB14-Wp10-InsectGlaive-Fluffy.zip"
-    all_zip = DIST_DIR / "WB14-AllWeapons-Fluffy.zip"
-    assert wp10_zip.is_file() and all_zip.is_file()
+    # Ensure ALL standalone packages + All-Weapons bundle receive latest L0 updates
+    manifest = build_target(None, True, True)
+    all_zip = Path(manifest["all"]["zip"])
+    assert all_zip.is_file()
 
     with zipfile.ZipFile(REF_ZIP, "r") as zf:
         dinput8_bytes = zf.read("dinput8.dll")
@@ -184,15 +183,21 @@ def package_release(tag: str | None = None) -> dict:
     }
     info_prereq = write_deterministic_zip(rel_dir / "00-Prerequisites-REFramework-D2D.zip", prereq_entries)
 
-    # 2 & 3. Exact copies of Fluffy packages
-    shutil.copy2(wp10_zip, rel_dir / wp10_zip.name)
+    # 2 & 3. Exact copies of ALL Fluffy standalone weapon packages + All-Weapons bundle
+    standalone_infos = []
+    for wk in sorted(WEAPON_REGISTRY.keys()):
+        szip = Path(manifest[wk]["zip"])
+        shutil.copy2(szip, rel_dir / szip.name)
+        standalone_infos.append({
+            "key": wk,
+            "name": szip.name,
+            "path": str(rel_dir / szip.name),
+            "bytes": (rel_dir / szip.name).stat().st_size,
+            "sha256": sha256_bytes((rel_dir / szip.name).read_bytes()),
+            "purpose": f"Fluffy Mod Manager 独立分装包（{WEAPON_REGISTRY[wk]['mod_name']}）",
+        })
+
     shutil.copy2(all_zip, rel_dir / all_zip.name)
-    info_wp10 = {
-        "name": wp10_zip.name,
-        "path": str(rel_dir / wp10_zip.name),
-        "bytes": (rel_dir / wp10_zip.name).stat().st_size,
-        "sha256": sha256_bytes((rel_dir / wp10_zip.name).read_bytes()),
-    }
     info_all = {
         "name": all_zip.name,
         "path": str(rel_dir / all_zip.name),
@@ -217,28 +222,28 @@ def package_release(tag: str | None = None) -> dict:
 
     info_quick = write_deterministic_zip(rel_dir / f"WB14-QuickTest-Bundle-v{VERSION}.zip", quick_entries)
 
-    results = [info_prereq, info_wp10, info_all, info_quick]
+    results = [info_prereq] + standalone_infos + [info_all, info_quick]
 
     # 5. SHA256SUMS.txt
     sums_txt = "".join(f"{r['sha256']}  {r['name']}\n" for r in results)
     (rel_dir / "SHA256SUMS.txt").write_text(sums_txt, encoding="utf-8")
 
     # 6. RELEASE_NOTES.md
-    rows = "\n".join(
-        f"| `{r['name']}` | {r['bytes']:,} B | `{r['sha256'][:16]}...` |"
-        for r in results
+    standalone_rows = "\n".join(
+        f"| `{s['name']}` | {s['bytes']:,} B | `{s['sha256'][:16]}...` | {s['purpose']} |"
+        for s in standalone_infos
     )
     notes = f"""# Wilds Bracer (WB14) {tag}
 
-> **Private Test Build / 内测分发包** — 面向《怪物猎人：荒野》正式版（Retail）的 14 武器增幅护腕架构原型，当前实装 **`Wp10` 操虫棍 (Insect Glaive)** 与共有底座（增幅能量/HUD/交互式改键/手柄原生输入流 + 混合预输入引擎）。
+> **Private Test Build / 内测分发包** — 面向《怪物猎人：荒野》正式版（Retail）的 14 武器增幅护腕架构原型，当前实装 **`Wp10` 操虫棍 (Insect Glaive)** 与共有 L0 底座（独立分页设置 UI + 自动检测空闲唤起键 / 交互改键 / 手柄原生输入流 / 混合预输入引擎 / 平滑切招）。
 
 ## 本版重点更新 / Highlights (`{tag}`)
-- **L0 平滑切招与防突然位移引擎**（`core/motion_player.lua`）：
-  - **两阶段载体等待提交**：先 `changeActionRequest` 等待原版载体 `doBaseActionEnter` 真正落位再切换动作，根除同帧抢跑/闪回。
-  - **默认 `CrossFade + Smooth` 融合过渡**：切入与收招均走 6 参数平滑插值，告别 0 帧硬切。
-  - **`ActionRootTransRate` 快照 / 归一化 / 精确还原**：防止原版载体（如急袭斩）的位移倍率叠乘到 EX 根骨骼上导致突然窜步；外部受击中断也会安全恢复。
-  - **1 帧陈旧帧号屏障 + 武器约束守护**：过滤 `changeMotion` 刚执行时的上一招残留帧号，并在收刀增幅期间保护 `app.Weapon` 约束与插值。
-- **混合原生 + L0 预输入引擎**（`core/input.lua`）与 **可取消帧门控**：保留 `v0.9.2` 的 `checkCommand` 原生预输入、按住防漏锁及飞圆斩（`26f`）/ 急袭斩（`24f`）取消帧门控。
+- **独立分页式 ImGui 设置窗口 + 自动检测空闲唤起键**（`core/hotkey.lua`、`ui/menu.lua`）：
+  - 摆脱 REFramework 折叠长列表，支持独立多标签弹窗（总览 / 按键 / 武器招式 / HUD 与通用 / 诊断），开启窗口自动暂停战斗热键，支持 `Esc` 或唤起键关闭。
+  - 进游戏自动扫描 `app.GameInputManager` 全部键鼠绑定以及 WB14 自身热键槽位，优先从 `F8/F7/F6/F9/...` 挑选首个**未被占用的空闲键**作为独立 UI 唤起键（支持一键重新扫描与手动重绑）。
+  - HUD 旁新增紧凑 `[<热键>] UI` 提示，多武器独立包同装时自动仲裁仅主实例响应唤起键，不弹出重复窗口。
+- **所有 L0 通用更新统一同步到全部独立分装包与全武器整合包**（由唯一 `CORE_MODULES` 构建管线编译验证）。
+- **继承 `v0.9.3` / `v0.9.2` 核心能力**：L0 `motion_player`（两阶段载体提交、`CrossFade + Smooth` 融合、`ActionRootTransRate` 保护、1 帧陈旧帧屏蔽）与混合原生 `checkCommand` + L0 双通道预输入。
 
 ## 分发文件清单 / Release Assets
 
@@ -246,9 +251,9 @@ def package_release(tag: str | None = None) -> dict:
 |---|---|---|---|
 | `WB14-QuickTest-Bundle-v{VERSION}.zip` | {info_quick['bytes']:,} B | `{info_quick['sha256'][:16]}...` | **【新手测试推荐】一键整合包**：内含新版前置 + 全武器包，直接解压至游戏根目录即玩 |
 | `00-Prerequisites-REFramework-D2D.zip` | {info_prereq['bytes']:,} B | `{info_prereq['sha256'][:16]}...` | **纯前置包**：REFramework (2026-11-04 `f00d6bee`) + REFramework-D2D + `LooseFileLoader_Enabled=true` 预设 |
-| `WB14-Wp10-InsectGlaive-Fluffy.zip` | {info_wp10['bytes']:,} B | `{info_wp10['sha256'][:16]}...` | Fluffy Mod Manager 独立分装包（仅操虫棍） |
-| `WB14-AllWeapons-Fluffy.zip` | {info_all['bytes']:,} B | `{info_all['sha256'][:16]}...` | Fluffy Mod Manager 全武器整合包（含共有底座 + 当前已实装武器） |
-| `SHA256SUMS.txt` | — | — | 以上 4 个压缩包的完整 SHA-256 校验文件 |
+{standalone_rows}
+| `{info_all['name']}` | {info_all['bytes']:,} B | `{info_all['sha256'][:16]}...` | Fluffy Mod Manager 全武器整合包（含共有底座 + 当前已实装武器） |
+| `SHA256SUMS.txt` | — | — | 以上 {len(results)} 个压缩包的完整 SHA-256 校验文件 |
 
 > **重要前置提醒**：切勿使用 2025-12-14 或更早的 `dinput8.dll`，否则会出现加载大厅卡死或 `LooseFileLoader` 失效。本包内 `dinput8.dll` 为 2026-11-04 编译版（SHA-256: `{EXPECTED_DINPUT8_SHA256}`）。
 
@@ -257,18 +262,19 @@ def package_release(tag: str | None = None) -> dict:
 ### 方式 A：直接测试（推荐）
 1. 完全关闭游戏，下载 `WB14-QuickTest-Bundle-v{VERSION}.zip`。
 2. 解压至游戏根目录（`MonsterHunterWilds.exe` 所在目录）。
-3. 进入游戏后携带 **操虫棍** 前往训练场；按 `Insert` 打开 REFramework 菜单，可在 `Script Generated UI -> 增幅护腕全武器平台 (WB14) -> 按键设置 / Controls` 中自由改键（修改自动保存）。
+3. 进入游戏后携带 **操虫棍** 前往训练场；按屏幕 HUD 旁提示的 **自动空闲唤起键**（或按 `Insert` 在 `Script Generated UI` 里点击按钮）即可打开 **WB14 独立多标签设置窗口**。
 
 ### 方式 B：使用 Fluffy Mod Manager
 1. 先将 `00-Prerequisites-REFramework-D2D.zip` 解压到游戏根目录。
-2. 将 `WB14-Wp10-InsectGlaive-Fluffy.zip` 或 `WB14-AllWeapons-Fluffy.zip` 拖入 Fluffy Mod Manager 启用即可。
+2. 将任一独立分装包或 `WB14-AllWeapons-Fluffy.zip` 拖入 Fluffy Mod Manager 启用即可。
 
-## 默认键位（对齐 Beta 默认操作，支持菜单改键）
+## 默认键位（对齐 Beta 默认操作，支持独立 UI 内实时改键）
 
 | 功能 | 键鼠默认 | 手柄默认 |
 |---|---|---|
+| 独立设置窗口唤起 / 关闭 | **自动检测首个未被游戏占用的空闲键**（默认优先 `F8/F7/F6/F9/...`，可自定义） | — |
 | 原地开启 / 主动解除增幅 | `G`（可改键） | `L3 + R3`（双摇杆按下，可选 `LB + L3` / 禁用） |
-| 发动增幅驱动技（Boosted Offset Spiral） | `G + 左键 + 右键` 或单键 `Z`（均可在菜单修改/开关） | `RB + Y + B` / `R1 + △ + ○`（兼容 `L3 + R3 + Y + B`） |
+| 发动增幅驱动技（Boosted Offset Spiral） | `G + 左键 + 右键` 或单键 `Z`（均可在独立 UI 修改/开关） | `RB + Y + B` / `R1 + △ + ○`（兼容 `L3 + R3 + Y + B`） |
 | 螺旋斩后轻/重攻击派生 | 左键（虫斩连击）/ 右键（飞圆斩） | `Y` / `△`（虫斩连击）、`B` / `○`（飞圆斩） |
 | 紧急动作复位 | `Backspace`（可改键） | — |
 

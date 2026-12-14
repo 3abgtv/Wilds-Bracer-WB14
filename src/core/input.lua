@@ -9,6 +9,8 @@ return function(mod)
         ex_tag=nil,
         entry_held={},
         prev={},
+        prev_ui_key=false,
+        prev_esc_key=false,
         edge={},
         down={},
         pending_boost=nil,
@@ -52,6 +54,10 @@ return function(mod)
             if ok then return v==true end
         end
         return false
+    end
+
+    function inp.is_ui_open()
+        return menu_open() or (mod.ui and mod.ui.window_open==true) or false
     end
 
     local function vkey_on(stream,idx)
@@ -274,11 +280,42 @@ return function(mod)
     end
 
     function inp.update()
-        local isMenu=menu_open()
-        if mod.hotkey and mod.hotkey.capture and not isMenu then
+        local isRefMenu=menu_open()
+        local isStandalone=mod.ui and mod.ui.window_open==true
+        if mod.hotkey and mod.hotkey.capture and not isRefMenu and not isStandalone then
             mod.hotkey.cancel()
         end
-        if not mod.cfg.enabled or isMenu or (mod.hotkey and mod.hotkey.capture) then
+
+        if mod.hotkey then
+            if mod.hotkey.refresh_game_bindings then
+                mod.hotkey.refresh_game_bindings(false)
+            end
+            if mod.hotkey.ensure_auto_ui_key then
+                mod.hotkey.ensure_auto_ui_key()
+            end
+        end
+
+        local uiKey=(mod.hotkey and mod.hotkey.get and mod.hotkey.get("ui_toggle_key")) or mod.cfg.ui_toggle_key or 0x77
+        local uiDown=key_down(uiKey)
+        local escDown=key_down(inp.VK.ESCAPE)
+        if not (mod.hotkey and mod.hotkey.capture) then
+            if uiDown and not inp.prev_ui_key then
+                if mod.ui and mod.ui.toggle and (not mod.ui.can_own_hotkey or mod.ui.can_own_hotkey()) then
+                    mod.ui.toggle()
+                    inp.buf=nil
+                    inp.pending_boost=nil
+                    inp.edge={}
+                    isStandalone=(mod.ui.window_open==true)
+                end
+            elseif escDown and not inp.prev_esc_key and isStandalone then
+                if mod.ui and mod.ui.close then mod.ui.close() end
+                isStandalone=false
+            end
+        end
+        inp.prev_ui_key=uiDown
+        inp.prev_esc_key=escDown
+
+        if not mod.cfg.enabled or isRefMenu or isStandalone or (mod.hotkey and mod.hotkey.capture) then
             inp.edge={}
             inp.pending_boost=nil
             return
@@ -294,10 +331,6 @@ return function(mod)
                 inp.last_action_addr=addr
                 inp.last_action_short=short
             end
-        end
-
-        if mod.hotkey and mod.hotkey.refresh_game_bindings then
-            mod.hotkey.refresh_game_bindings(false)
         end
 
         local wpId=mod.active_plugin and mod.active_plugin.id

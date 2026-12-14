@@ -15,7 +15,7 @@ if str(WB14_ROOT / "tools") not in sys.path:
 if str(PHASE2_ALL_WP) not in sys.path:
     sys.path.insert(0, str(PHASE2_ALL_WP))
 
-from build import DIST_DIR, assemble_lua, build_target
+from build import DIST_DIR, VERSION, WEAPON_REGISTRY, assemble_lua, build_target
 from build_motbank import parse_motbank_v4, stage_wp10
 from test_all_weapons import _run_lua
 from lupa.lua54 import LuaRuntime
@@ -280,9 +280,73 @@ local enumVals={
     ["app.PlayerCommand.TYPE.DODGE"]=103,
 }
 
+local gameMkbBindings={
+    {defId=20, defName="HUD_TOGGLE", keyId=80, keyName="F8", guid="11111111-1111-1111-1111-111111111111"},
+    {defId=21, defName="CAMERA_RESET", keyId=81, keyName="F7", guid="22222222-2222-2222-2222-222222222222"},
+}
+
+local function makeStaticField(name, val)
+    return {
+        is_static=function() return true end,
+        get_name=function() return name end,
+        get_data=function() return val end,
+    }
+end
+
+local staticFieldTables={
+    ["app.PlayerKey.MKB"]={makeStaticField("ATTACK_00",1), makeStaticField("HUD_TOGGLE",20), makeStaticField("CAMERA_RESET",21)},
+    ["ace.ACE_MKB_KEY.INDEX_Fixed"]={makeStaticField("F8",80), makeStaticField("F7",81)},
+}
+
+local gameInputMgr={
+    call=function(_,k)
+        if k=="get_RawKeyDefinitonMkb" then
+            return {call=function(__,m)
+                if m=="get_Values" then
+                    return {
+                        get_size=function() return #gameMkbBindings end,
+                        get_element=function(___,idx)
+                            local b=gameMkbBindings[idx+1]
+                            return {call=function(____,f)
+                                if f=="get_InstanceGuid" then return {call=function() return b.guid end} end
+                                if f=="get_Key" then return b.keyId end
+                            end}
+                        end,
+                    }
+                end
+            end}
+        elseif k=="get_MkbPlayerGameKeyDefData" then
+            return {call=function(__,m)
+                if m=="get_Values" then
+                    return {
+                        call=function(___,fn,idx)
+                            if fn=="get_Count" then return #gameMkbBindings end
+                            if fn=="get_Item" then
+                                local b=gameMkbBindings[idx+1]
+                                return {call=function(____,f)
+                                    if f=="get_Define" then return b.defId end
+                                    if f=="get_Key" then
+                                        return {
+                                            get_size=function() return 1 end,
+                                            get_element=function() return {call=function() return b.guid end} end,
+                                        }
+                                    end
+                                end}
+                            end
+                        end,
+                    }
+                end
+            end}
+        end
+    end,
+}
+
 sdk={
     PreHookResult={SKIP_ORIGINAL=1},
-    get_managed_singleton=function(n) if n=="app.PlayerManager" then return pmObj end end,
+    get_managed_singleton=function(n)
+        if n=="app.PlayerManager" then return pmObj end
+        if n=="app.GameInputManager" then return gameInputMgr end
+    end,
     typeof=function(n) return n end,
     to_managed_object=function(p) return p end,
     to_int64=function(v) return type(v)=="number" and v or 0 end,
@@ -292,6 +356,7 @@ sdk={
             return {get_fields=function() return {{get_name=function() return "_Attack" end},{get_name=function() return "_PartsRate" end},{get_name=function() return "_TearRate" end},{get_name=function() return "_Stun" end}} end}
         end
         return {
+            get_fields=function() return staticFieldTables[name] or {} end,
             get_methods=function() return mockMethods[name] or {} end,
             get_method=function(_,mname)
                 for _,m in ipairs(mockMethods[name] or {}) do
@@ -370,7 +435,22 @@ d2d={
     text=function(_,s) d2dTexts[#d2dTexts+1]=s end,
 }
 
-imgui={tree_node=function() return false end}
+local winBeginCount, winEndCount = 0, 0
+imgui={
+    tree_node=function() return false end,
+    tree_pop=function() end,
+    set_next_window_size=function() end,
+    begin_window=function() winBeginCount=winBeginCount+1; return true end,
+    end_window=function() winEndCount=winEndCount+1 end,
+    button=function() return false end,
+    same_line=function() end,
+    separator=function() end,
+    checkbox=function(_,v) return false, v end,
+    combo=function(_,v) return false, v end,
+    slider_float=function(_,v) return false, v end,
+    text=function() end,
+    text_colored=function() end,
+}
 draw={filled_rect=function() end, text=function() end}
 '''
 
@@ -646,22 +726,70 @@ assert(curBankId==9600 and curMotId==4 and weaponObj.stopInterpCalls>=1, "Expect
 local wvHook=hooks["app.Weapon::doWeaponVisualTrack"]
 assert(wvHook and wvHook.pre({[2]=weaponObj})==sdk.PreHookResult.SKIP_ORIGINAL and mod.stats.motion_player.weapon_guards>=1, "Weapon visual track guard did not engage")
 
--- 24. Clean shutdown detaches all banks
+-- 24. Automatic Unused-Key Detection against GameInputManager & WB14 slots
+assert(mod.hotkey.auto_detect_info and mod.hotkey.auto_detect_info.scanned_game==true, "Expected boot scan of GameInputManager")
+mod.cfg.reset_key=0x75 -- occupy F6 with WB14 slot (while F8 & F7 are occupied by GameInputManager)
+local picked,info=mod.hotkey.auto_detect_ui_key(true)
+assert(picked==0x78 and mod.cfg.ui_toggle_key==0x78, "Expected auto-detect to skip game F8/F7 & WB14 F6 -> F9 (0x78), got "..tostring(picked))
+assert(info.scanned_game and info.game_keys_count==2)
+
+-- 25. Standalone Tabbed ImGui Settings Window Open/Render/Combat-Suspend/Esc-Close
+mod.boost.deactivate(false, "ui_test")
+mod.boost.state.reserve=300
+assert(not mod.ui.window_open)
+keyState[0x78]=true; tick(1, 0.016); keyState[0x78]=false; tick(1, 0.016) -- press auto-detected F9
+assert(mod.ui.window_open==true, "Pressing auto-detected F9 did not open standalone settings UI")
+
+-- While standalone UI is open, combat key G must NOT activate Boost
+keyState[0x47]=true; tick(1, 0.016); keyState[0x47]=false; tick(1, 0.016)
+assert(not mod.boost.is_active(), "Combat hotkey G leaked while standalone settings UI was open")
+
+-- Render all 5 tabs and verify begin_window == end_window balance
+for tabIdx=1,5 do
+    mod.ui.tab=tabIdx
+    mod.draw_standalone_ui()
+end
+assert(winBeginCount==winEndCount and winBeginCount>=5, "ImGui begin_window/end_window mismatch")
+
+-- Esc closes standalone window cleanly
+keyState[0x1B]=true; tick(1, 0.016); keyState[0x1B]=false; tick(1, 0.016)
+assert(mod.ui.window_open==false, "Esc did not close standalone settings UI")
+
+-- 26. Interactive rebinding of ui_toggle_key to F10 (0x79) inside open window without closing mid-capture
+keyState[0x78]=true; tick(1, 0.016); keyState[0x78]=false; tick(1, 0.016)
+assert(mod.ui.window_open==true)
+mod.hotkey.begin("ui_toggle_key")
+keyState[0x79]=true
+assert(mod.hotkey.poll()==true and mod.cfg.ui_toggle_key==0x79 and mod.cfg.ui_key_auto==false, "ui_toggle_key rebind to F10 failed")
+assert(mod.ui.window_open==true)
+tick(1, 0.016) -- still holding F10 right after capture must NOT immediately toggle window closed!
+assert(mod.ui.window_open==true, "Held F10 closed standalone UI immediately after capture")
+keyState[0x79]=false; tick(1, 0.016)
+assert(mod.ui.window_open==true)
+keyState[0x79]=true; tick(1, 0.016); keyState[0x79]=false; tick(1, 0.016)
+assert(mod.ui.window_open==false, "Rebound F10 did not toggle standalone window closed")
+
+-- 27. Clean shutdown closes UI, unregisters instance, and detaches all banks
+mod.ui.open()
 mod.shutdown()
-assert(not mod.alive and bankCount==6)
+assert(not mod.alive and not mod.ui.window_open and bankCount==6)
+assert(_G.WildsBracer_Instances==nil or _G.WildsBracer_Instances[mod.GLOBAL_KEY]==nil)
 '''
 
 
 def main():
     stage_wp10()
-    res = build_target("wp10", True)
+    res = build_target(None, True, True)
+    targets = list(sorted(WEAPON_REGISTRY.keys())) + ["all"]
 
-    for key in ("wp10", "all"):
-        src = assemble_lua(["wp10"], key, f"WildsBracer_Test_{key}")
+    for key in targets:
+        weapons = list(sorted(WEAPON_REGISTRY.keys())) if key == "all" else [key]
+        src = assemble_lua(weapons, key, f"WildsBracer_Test_{key}")
+        assert f"VERSION='{VERSION}'" in src
         chunk = MOCK_HEADER + "\nlocal mod=(function()\n" + src + "\nend)()\n" + TESTS
         _run_lua(chunk, f"wb14-{key}-lua51")
         LuaRuntime().execute(chunk)
-        print(f"PASS {key}: Lua 5.1 & Lua 5.4 full L0+Wp10+D2D test suite OK")
+        print(f"PASS {key}: Lua 5.1 & Lua 5.4 full L0+{weapons}+D2D+UI v{VERSION} test suite OK")
 
         zpath = Path(res[key]["zip"])
         with zipfile.ZipFile(zpath, "r") as z:

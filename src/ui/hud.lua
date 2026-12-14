@@ -54,6 +54,10 @@ return function(mod)
         if font then
             local wpLabel=mod.active_plugin.short_tag or ("Wp"..tostring(mod.active_plugin.wp_type))
             d2d.text(font,wpLabel,x-76*sc,y-22*sc,0xFFEADFC7)
+            if mod.cfg.ui_show_hint~=false and mod.hotkey then
+                local uName=mod.hotkey.name(mod.hotkey.get("ui_toggle_key"),mod.hotkey.defaults.ui_toggle_key)
+                d2d.text(font,"["..uName.."] UI",x+138*sc,y-14*sc,0xFFB0BEC5)
+            end
             if mod.active_plugin.draw_hud_badge then
                 pcall(mod.active_plugin.draw_hud_badge,mod,font,x,y,sc)
             end
@@ -85,7 +89,10 @@ return function(mod)
         draw.filled_rect(24,220,240,56,0xAA161618)
         draw.text(string.format("[%s] Reserve: %.0f/300",tag,b.reserve or 0),34,230,0xFFFFFFFF)
         local bName=mod.hotkey and mod.hotkey.name(mod.hotkey.get("boost_key",mod.active_plugin.id),mod.hotkey.defaults.boost_key) or "G"
-        draw.text(b.phase=="active" and string.format("BOOST: %.1fs",b.remaining) or ("INACTIVE (Press "..bName..")"),34,250,b.phase=="active" and 0xFF66FFAA or 0xFFCCCCCC)
+        local uName=mod.hotkey and mod.hotkey.name(mod.hotkey.get("ui_toggle_key"),mod.hotkey.defaults.ui_toggle_key) or "F8"
+        local statusTxt=b.phase=="active" and string.format("BOOST: %.1fs",b.remaining) or ("INACTIVE ("..bName..")")
+        if mod.cfg.ui_show_hint~=false then statusTxt=statusTxt.." | ["..uName.."] UI" end
+        draw.text(statusTxt,34,250,b.phase=="active" and 0xFF66FFAA or 0xFFCCCCCC)
     end
 
     function hud.reset_position()

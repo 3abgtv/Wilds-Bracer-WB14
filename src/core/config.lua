@@ -14,6 +14,10 @@ return function(mod)
         boost_key=0x47,
         driver_key=0x5A,
         reset_key=0x08,
+        ui_toggle_key=0x77,
+        ui_key_auto=true,
+        ui_show_hint=true,
+        ui_tab=1,
         enable_driver_chord=true,
         enable_driver_hotkey=true,
         pad_boost_preset=1,
@@ -83,6 +87,7 @@ return function(mod)
             if not mod.hotkey.valid(mod.cfg.boost_key) then mod.cfg.boost_key=defaults.boost_key end
             if not mod.hotkey.valid(mod.cfg.driver_key) then mod.cfg.driver_key=defaults.driver_key end
             if not mod.hotkey.valid(mod.cfg.reset_key) then mod.cfg.reset_key=defaults.reset_key end
+            if not mod.hotkey.valid(mod.cfg.ui_toggle_key) then mod.cfg.ui_toggle_key=defaults.ui_toggle_key end
         end
 
         clamp_cfg("hud_scale",0.3,4.0)
@@ -91,6 +96,7 @@ return function(mod)
         clamp_cfg("input_buffer",0.1,1.0)
         clamp_cfg("pad_boost_preset",1,3)
         clamp_cfg("pad_driver_preset",1,3)
+        clamp_cfg("ui_tab",1,5)
         if mod.cfg.language~="zh" and mod.cfg.language~="en" then
             mod.cfg.language=defaults.language
         end

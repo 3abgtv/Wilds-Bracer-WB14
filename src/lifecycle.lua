@@ -38,13 +38,21 @@ return function(mod)
     end
 
     function mod.render()
-        if mod.alive and mod.hud and mod.hud.draw_fallback then
+        if not mod.alive then return end
+        if mod.hud and mod.hud.draw_fallback then
             mod.hud.draw_fallback()
+        end
+        if mod.draw_standalone_ui then
+            pcall(mod.draw_standalone_ui)
         end
     end
 
     function mod.shutdown()
         if not mod.alive then return end
+        if mod.ui and mod.ui.close then mod.ui.close() end
+        if _G.WildsBracer_Instances and mod.GLOBAL_KEY then
+            _G.WildsBracer_Instances[mod.GLOBAL_KEY]=nil
+        end
         mod.teardown_active("shutdown")
         if mod.motion_player then mod.motion_player.stop("shutdown",false) end
         if mod.motion_banks then mod.motion_banks.detach_all() end
