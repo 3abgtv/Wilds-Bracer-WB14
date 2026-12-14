@@ -42,6 +42,8 @@ return function(mod)
     local DESC_SLASH_CLASSES={cHoldAttack=true,cHoldAttackSuper=true}
     local AERIAL_CLASSES={cSelfJump=true,cSelfJumpNoCombo=true,cBatonJMoveSlash=true,cBatonJMoveSlashSuper=true,cBatonJSlash=true,cBatonJSlashSuper=true}
     local INSECT_CLASSES={cInsectAttackPenetrate=true,cGunShot=true,cGunShotAim=true,cGunShotAir=true,cAimAttack=true,cAimAttackAir=true}
+    local TORNADO_CANCEL_FRAME=26.0
+    local DESC_CANCEL_FRAME=24.0
 
     local Wp10Catalog={
         {0,"wpEX10_00_000",110},{1,"wpEX10_00_000",110},{2,"wpEX10_00_002",104},{3,"wpEX10_00_002",104},
@@ -81,6 +83,7 @@ return function(mod)
         local entry=p.action_map[shortName]
         local h=mod.cache.hunter
         if not (entry and h) then return false end
+        if mod.input and mod.input.mark_self_request then mod.input.mark_self_request() end
         local aidTD=sdk.find_type_definition("ace.ACTION_ID")
         local ok=false
         if aidTD and ValueType and ValueType.new and sdk.set_native_field then
@@ -113,6 +116,9 @@ return function(mod)
             p.state.end_frame=endFrame or 120
             local act=mod.current_action(mod.cache.hunter)
             p.state.carrier_action=act
+            if (stageName=="spiral" or stageName=="kinsect_slash") and mod.input and mod.input.begin_ex_window then
+                mod.input.begin_ex_window("wp10_"..stageName)
+            end
         end
         return ok
     end
@@ -175,6 +181,7 @@ return function(mod)
 
     function p.on_teardown(m,reason)
         restore_speed()
+        if mod.input and mod.input.clear_ex_window then mod.input.clear_ex_window() end
         p.state.stage=nil;p.state.mot_id=nil;p.state.carrier_action=nil;p.state.preview_id=nil
         p.bank_part=nil
         p.ready=false
@@ -182,6 +189,7 @@ return function(mod)
 
     function p.on_emergency_reset(m)
         restore_speed()
+        if mod.input and mod.input.clear_ex_window then mod.input.clear_ex_window() end
         p.state.stage=nil;p.state.mot_id=nil;p.state.preview_id=nil
         if mod.cache.hunter then pcall(function() mod.cache.hunter:call("setBaseActionToIdle") end) end
     end
@@ -302,22 +310,30 @@ return function(mod)
             local bid=layer:call("get_MotionBankID")
             local f=layer:call("get_Frame") or 0.0
             if bid==p.bank_id then
-                -- Boosted Offset Spiral follow-up window (Primary -> Kinsect Slash Combo, Secondary -> Tornado Slash / Overhead Smash)
+                -- Boosted Offset Spiral follow-up window (Dodge / Primary -> Kinsect Slash Combo, Secondary -> Tornado Slash / Overhead Smash)
                 if p.state.stage=="spiral" and f>=48.0 then
-                    if mod.input.consume("lmb") or (mod.input.attack_down and mod.input.attack_down("primary")) or mod.input.down.lmb then
-                        p.trigger_kinsect_slash();return
-                    elseif mod.input.consume("rmb") or (mod.input.attack_down and mod.input.attack_down("secondary")) or mod.input.down.rmb then
+                    local fu=mod.input.consume_followup and mod.input.consume_followup({"dodge","primary","secondary"})
+                    if fu=="dodge" then
                         p.state.stage=nil;p.state.mot_id=nil
+                        if mod.input.clear_ex_window then mod.input.clear_ex_window() end
+                        return
+                    elseif fu=="primary" or mod.input.attack_down("primary") then
+                        p.trigger_kinsect_slash();return
+                    elseif fu=="secondary" or mod.input.attack_down("secondary") then
+                        p.state.stage=nil;p.state.mot_id=nil
+                        if mod.input.clear_ex_window then mod.input.clear_ex_window() end
                         request_carrier(p.state.triple_up and "cBatonSpinSlashSuper" or "cBatonFSlash")
                         return
                     end
                 end
                 if f>=(p.state.end_frame-1.5) then
                     p.state.stage=nil;p.state.mot_id=nil
+                    if mod.input and mod.input.clear_ex_window then mod.input.clear_ex_window() end
                 end
             else
                 -- Carrier exited naturally
                 p.state.stage=nil;p.state.mot_id=nil
+                if mod.input and mod.input.clear_ex_window then mod.input.clear_ex_window() end
             end
         end
 
@@ -340,9 +356,16 @@ return function(mod)
                 end
             end
         elseif cmd=="driver" then
-            if short=="cIdle" or short=="cMove" or TORNADO_CLASSES[short] or DESC_SLASH_CLASSES[short] then
+            if short=="cIdle" or short=="cMove" then
                 mod.input.consume("driver")
                 p.trigger_spiral()
+            elseif TORNADO_CLASSES[short] or DESC_SLASH_CLASSES[short] then
+                local gate=TORNADO_CLASSES[short] and TORNADO_CANCEL_FRAME or DESC_CANCEL_FRAME
+                local cf=layer and mod.scalar and mod.scalar(pcall(function() return layer:call("get_Frame") end) and layer:call("get_Frame") or 0) or 0
+                if cf>=gate then
+                    mod.input.consume("driver")
+                    p.trigger_spiral()
+                end
             end
         end
     end

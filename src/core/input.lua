@@ -1,18 +1,31 @@
 -- MODULE core/input
 do
 local initialize=(function()
--- Unified KBM + native Gamepad input tracker with Beta chords, hotkey arbitration, and anti-leak latch.
+-- Hybrid native + L0 fresh-edge pre-input engine with action-token invalidation, held-key anti-leak, and chords.
 return function(mod)
     local inp={
         buf=nil,
+        followup=nil,
+        ex_tag=nil,
+        entry_held={},
         prev={},
         edge={},
         down={},
         pending_boost=nil,
         pad_indices={},
+        cmd_types={},
         pad_resync=false,
+        action_seq=0,
+        last_action_addr=0,
+        last_action_short=nil,
+        self_request_until=0,
+        hook_installed=false,
+        cc=nil,
+        merged=nil,
+        stats={queued=0,consumed=0,cancelled=0,expired=0,native_hits=0},
     }
     mod.input=inp
+    mod.stats.input=inp.stats
 
     inp.VK={
         G=0x47, Z=0x5A, X=0x58, C=0x43, V=0x56,
@@ -47,19 +60,59 @@ return function(mod)
     local function sample_streams()
         local pm=sdk and sdk.get_managed_singleton and sdk.get_managed_singleton("app.PlayerManager")
         local p=pm and pm:call("getMasterPlayer")
-        if not p then return nil,nil end
+        if not p then return nil,nil,nil end
         local okC,ctrl=pcall(function() return p:call("get_Controller") end)
-        if not okC or not ctrl then return nil,nil end
+        if not okC or not ctrl then return nil,nil,nil end
         local okH,holder=pcall(function() return ctrl:call("get_ControllerEntityHolder") end)
-        if not okH or not holder then return nil,nil end
+        if not okH or not holder then return nil,nil,nil end
         local okM,master=pcall(function() return holder:call("get_Master") end)
-        if not okM or not master then return nil,nil end
+        if not okM or not master then return nil,nil,nil end
         local okCC,cc=pcall(function() return master:call("get_CommandController") end)
-        if not okCC or not cc then return nil,nil end
+        if not okCC or not cc then return nil,nil,nil end
         local okV,merged=pcall(function() return cc:call("get_MergedVirtualInput") end)
         local okP,pad=pcall(function() return cc:call("get_VirtualInput") end)
         if not okP then inp.pad_resync=true end
-        return okV and merged or nil, okP and pad or nil
+        return okV and merged or nil, okP and pad or nil, cc
+    end
+
+    function inp.mark_self_request(ttl)
+        inp.self_request_until=os.clock()+(ttl or 0.15)
+    end
+
+    function inp.begin_ex_window(tag)
+        inp.ex_tag=tag
+        inp.followup=nil
+        inp.entry_held={
+            primary=inp.down.primary==true,
+            secondary=inp.down.secondary==true,
+            special=inp.down.special==true,
+            dodge=inp.down.dodge==true,
+        }
+        if mod.current_action then
+            local a,_,_,sh=mod.current_action(mod.cache.hunter)
+            inp.last_action_addr=mod.address and mod.address(a) or 0
+            inp.last_action_short=sh
+        end
+    end
+
+    function inp.clear_ex_window()
+        inp.ex_tag=nil
+        inp.followup=nil
+        inp.entry_held={}
+    end
+
+    function inp.on_action_enter(cat,idx,short)
+        inp.action_seq=inp.action_seq+1
+        if os.clock()<=inp.self_request_until then return end
+        inp.clear_ex_window()
+        local keep=false
+        if cat==0 or cat==1 or short=="cIdle" or short=="cMove" then
+            keep=true
+        end
+        if not keep and inp.buf then
+            inp.buf=nil
+            inp.stats.cancelled=inp.stats.cancelled+1
+        end
     end
 
     function inp.install()
@@ -74,34 +127,125 @@ return function(mod)
         idx.secondary=(t and t("app.PlayerKey.PAD","ATTACK_01")) or 1
         idx.special=(t and t("app.PlayerKey.PAD","ATTACK_SP")) or 2
         idx.dodge=(t and t("app.PlayerKey.PAD","DODGE")) or 7
+
+        local ct=inp.cmd_types
+        ct.primary=t and t("app.PlayerCommand.TYPE","ATTACK_00") or nil
+        ct.secondary=t and t("app.PlayerCommand.TYPE","ATTACK_01") or nil
+        ct.special=t and t("app.PlayerCommand.TYPE","ATTACK_SP") or nil
+        ct.dodge=t and t("app.PlayerCommand.TYPE","DODGE") or nil
+
+        if not inp.hook_installed and mod.try_bind_method and sdk and sdk.hook then
+            local mEnter=mod.try_bind_method("app.HunterCharacter","doBaseActionEnter(ace.ACTION_ID)")
+            local aidTD=sdk.find_type_definition and sdk.find_type_definition("ace.ACTION_ID")
+            if mEnter then
+                sdk.hook(mEnter,function(args)
+                    if not mod.alive or not mod.cfg.enabled then return end
+                    local h=sdk.to_managed_object(args[2])
+                    if not mod.input_weapon_is_current(h) then return end
+                    local cat,aidx=nil,nil
+                    pcall(function()
+                        if aidTD and sdk.get_native_field then
+                            cat=sdk.get_native_field(args[3],aidTD,"_Category")
+                            aidx=sdk.get_native_field(args[3],aidTD,"_Index")
+                        end
+                        if cat==nil and type(args[3])=="table" then
+                            cat=args[3]._Category; aidx=args[3]._Index
+                        end
+                    end)
+                    inp.on_action_enter(cat,aidx,nil)
+                end,function(ret) return ret end)
+                inp.hook_installed=true
+            end
+        end
         return true
     end
 
     function inp.clear()
         inp.buf=nil
+        inp.clear_ex_window()
         inp.prev={};inp.edge={};inp.down={}
         inp.pending_boost=nil
         inp.pad_resync=true
+        inp.cc=nil; inp.merged=nil
     end
 
     function inp.queue(kind,ttl)
-        inp.buf={kind=kind,expire=os.clock()+(ttl or mod.cfg.input_buffer or 0.35)}
+        local now=os.clock()
+        inp.buf={
+            kind=kind,
+            time=now,
+            expire=now+(ttl or mod.cfg.input_buffer or 0.35),
+            seq=inp.action_seq,
+        }
+        inp.stats.queued=inp.stats.queued+1
     end
 
     function inp.peek()
         if not inp.buf then return nil end
-        if os.clock()>inp.buf.expire then inp.buf=nil;return nil end
+        if os.clock()>inp.buf.expire then
+            inp.buf=nil
+            inp.stats.expired=inp.stats.expired+1
+            return nil
+        end
         return inp.buf.kind
     end
 
     function inp.consume(kind)
         if not inp.buf then return false end
-        if os.clock()>inp.buf.expire then inp.buf=nil;return false end
-        if kind==nil or inp.buf.kind==kind then inp.buf=nil;return true end
+        if os.clock()>inp.buf.expire then
+            inp.buf=nil
+            inp.stats.expired=inp.stats.expired+1
+            return false
+        end
+        if kind==nil or inp.buf.kind==kind then
+            inp.buf=nil
+            inp.stats.consumed=inp.stats.consumed+1
+            return true
+        end
         return false
     end
 
+    function inp.native_buffered(kind)
+        if inp.entry_held and inp.entry_held[kind] then return false end
+        local ct=inp.cmd_types and inp.cmd_types[kind]
+        if inp.cc and ct~=nil then
+            local ok,hit=pcall(function() return inp.cc:call("checkCommand",ct) end)
+            if ok and hit==true then
+                inp.stats.native_hits=inp.stats.native_hits+1
+                return true
+            end
+        end
+        local idx=inp.pad_indices and inp.pad_indices[kind]
+        if inp.merged and idx~=nil and vkey_on(inp.merged,idx) then
+            return true
+        end
+        return false
+    end
+
+    function inp.consume_followup(allowed)
+        if inp.followup and os.clock()>inp.followup.expire then
+            inp.followup=nil
+            inp.stats.expired=inp.stats.expired+1
+        end
+        local allowSet={}
+        for _,k in ipairs(allowed or {}) do allowSet[k]=true end
+        if inp.followup and inp.followup.tag==inp.ex_tag and allowSet[inp.followup.kind] then
+            local k=inp.followup.kind
+            inp.followup=nil
+            inp.stats.consumed=inp.stats.consumed+1
+            return k
+        end
+        for _,k in ipairs(allowed or {}) do
+            if inp.native_buffered(k) then
+                inp.stats.consumed=inp.stats.consumed+1
+                return k
+            end
+        end
+        return nil
+    end
+
     function inp.attack_down(which)
+        if inp.entry_held and inp.entry_held[which] then return false end
         if which=="primary" then
             return inp.down.primary==true or inp.down.lmb==true
         elseif which=="secondary" then
@@ -130,6 +274,18 @@ return function(mod)
             return
         end
 
+        if mod.current_action then
+            local act,cat,aidx,short=mod.current_action(mod.cache.hunter)
+            local addr=mod.address and mod.address(act) or 0
+            if addr~=inp.last_action_addr or short~=inp.last_action_short then
+                if inp.last_action_short~=nil then
+                    inp.on_action_enter(cat,aidx,short)
+                end
+                inp.last_action_addr=addr
+                inp.last_action_short=short
+            end
+        end
+
         if mod.hotkey and mod.hotkey.refresh_game_bindings then
             mod.hotkey.refresh_game_bindings(false)
         end
@@ -147,17 +303,21 @@ return function(mod)
         local reset_down=(resetConflict==nil) and key_down(rk)
         local lmb_down=key_down(inp.VK.LMB)
         local rmb_down=key_down(inp.VK.RMB)
+        local space_down=key_down(inp.VK.SPACE)
 
-        local merged,pad=sample_streams()
+        local merged,pad,cc=sample_streams()
+        inp.merged=merged; inp.cc=cc
         local idx=inp.pad_indices
 
         local pad_pri=vkey_on(pad,idx.primary)
         local pad_sec=vkey_on(pad,idx.secondary)
         local pad_sp=vkey_on(pad,idx.special)
+        local pad_dg=vkey_on(pad,idx.dodge)
 
         local primary_down=lmb_down or pad_pri or vkey_on(merged,idx.primary)
         local secondary_down=rmb_down or pad_sec or vkey_on(merged,idx.secondary)
         local special_down=pad_sp or vkey_on(merged,idx.special)
+        local dodge_down=space_down or pad_dg or vkey_on(merged,idx.dodge)
 
         local pad_l3=vkey_on(pad,idx.l3)
         local pad_r3=vkey_on(pad,idx.r3)
@@ -194,10 +354,17 @@ return function(mod)
             primary=primary_down,
             secondary=secondary_down,
             special=special_down,
+            dodge=dodge_down,
             pad_boost=pad_boost,
             pad_driver=pad_driver,
             kbm_chord=kbm_chord,
         }
+
+        for k,held in pairs(inp.entry_held) do
+            if held and not cur[k] then
+                inp.entry_held[k]=nil
+            end
+        end
 
         if mod.hotkey and mod.hotkey.release_required then
             inp.edge={}
@@ -216,9 +383,33 @@ return function(mod)
         if inp.edge.reset and mod.active_plugin and mod.active_plugin.on_emergency_reset then
             pcall(mod.active_plugin.on_emergency_reset,mod)
             inp.buf=nil
+            inp.clear_ex_window()
             inp.pending_boost=nil
         end
 
+        -- Lane 2: Per-EX-stage follow-up pre-input (latest fresh edge wins; held entry buttons cannot leak)
+        if inp.ex_tag then
+            local now=os.clock()
+            local ttl=mod.cfg.input_buffer or 0.35
+            for _,fk in ipairs({"special","secondary","primary","dodge"}) do
+                if inp.edge[fk] and not inp.entry_held[fk] then
+                    inp.followup={kind=fk,tag=inp.ex_tag,expire=now+ttl,seq=inp.action_seq}
+                    inp.stats.queued=inp.stats.queued+1
+                end
+            end
+        end
+
+        -- Cancel earlier buffered Boost/Driver intent if user inputs a competing dodge/special/attack
+        if inp.buf then
+            local attackCancel=(inp.edge.primary or inp.edge.secondary)
+                and not kbm_chord and not pad_driver and not boost_down and not pad_boost
+            if inp.edge.dodge or inp.edge.special or attackCancel then
+                inp.buf=nil
+                inp.stats.cancelled=inp.stats.cancelled+1
+            end
+        end
+
+        -- Lane 1: Global Boost / Driver pre-input arbitration
         local driver_edge=inp.edge.driver or inp.edge.kbm_chord or inp.edge.pad_driver
         if driver_edge then
             inp.pending_boost=nil

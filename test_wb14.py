@@ -41,6 +41,7 @@ local menuOpen=false
 local keyState={}
 local padState={}
 local mergedState={}
+local nativeCmdState={}
 local preUpdateCb, updateCb, drawUiCb, frameCb, resetCb
 local d2dInitCb, d2dPaintCb
 local d2dImages, d2dCalls=0, 0
@@ -194,9 +195,10 @@ local function makeVirtualInput(stateTbl)
 end
 local mergedVInput=makeVirtualInput(mergedState)
 local padVInput=makeVirtualInput(padState)
-local cmdCtrlObj={call=function(_,k)
+local cmdCtrlObj={call=function(_,k,arg)
     if k=="get_MergedVirtualInput" then return mergedVInput end
     if k=="get_VirtualInput" then return padVInput end
+    if k=="checkCommand" then return nativeCmdState[arg]==true end
 end}
 local masterEntityObj={call=function(_,k) if k=="get_CommandController" then return cmdCtrlObj end end}
 local holderObj={call=function(_,k) if k=="get_Master" then return masterEntityObj end end}
@@ -228,6 +230,7 @@ local mockMethods={
     ["app.HunterCharacter"]={
         makeMethod("app.HunterCharacter","enterTent(app.mcHunterTentAction.TENT_TYPE)",1),
         makeMethod("app.HunterCharacter","exitTent",0),
+        makeMethod("app.HunterCharacter","doBaseActionEnter(ace.ACTION_ID)",1),
         makeMethod("app.HunterCharacter","makeActualAttackParam(app.HitInfo, System.Boolean)",2),
         makeMethod("app.HunterCharacter","evHit_AttackPostProcess(app.HitInfo)",1),
     },
@@ -248,6 +251,10 @@ local enumVals={
     ["app.PlayerKey.PAD.ATTACK_01"]=1,
     ["app.PlayerKey.PAD.ATTACK_SP"]=2,
     ["app.PlayerKey.PAD.DODGE"]=7,
+    ["app.PlayerCommand.TYPE.ATTACK_00"]=100,
+    ["app.PlayerCommand.TYPE.ATTACK_01"]=101,
+    ["app.PlayerCommand.TYPE.ATTACK_SP"]=102,
+    ["app.PlayerCommand.TYPE.DODGE"]=103,
 }
 
 sdk={
@@ -312,6 +319,7 @@ sdk={
         return {add_ref=function(s) return s end, call=function() end}
     end,
     set_native_field=function(o,td,k,v) if o then o[k]=v end end,
+    get_native_field=function(o,td,k) return o and o[k] end,
 }
 
 ValueType={new=function(td) return {_Category=0,_Index=0} end}
@@ -499,7 +507,69 @@ assert(curBankId==9600 and curMotId==8 and mod.active_plugin.state.stage=="spira
 motionFrame=50.0; padState[0]=true; tick(1, 0.016); padState[0]=false; tick(1, 0.016)
 assert(curBankId==9600 and curMotId==24 and mod.active_plugin.state.stage=="kinsect_slash", "Gamepad Y follow-up to Kinsect Slash Combo failed")
 
--- 13. Clean shutdown detaches all banks
+-- 14. Spiral Early Pre-Input (tap LMB at f=30 < 48, release, advance to f=48 -> fires Kinsect Slash)
+mod.boost.state.reserve=300
+curBankId=20; curMotId=0; curActionShort="cIdle"; motionFrame=0
+keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false; tick(1, 0.016)
+assert(curBankId==9600 and mod.active_plugin.state.stage=="spiral")
+motionFrame=30.0
+keyState[0x01]=true; tick(1, 0.016); keyState[0x01]=false
+assert(mod.active_plugin.state.stage=="spiral", "Kinsect Slash must wait until f>=48")
+motionFrame=48.0; tick(1, 0.016)
+assert(curBankId==9600 and curMotId==24 and mod.active_plugin.state.stage=="kinsect_slash", "Early Spiral LMB pre-input failed to chain at f=48")
+
+-- 15. Held-Key Anti-Leak: trigger Spiral via G+LMB+RMB and keep LMB+RMB held past f=52 -> must NOT leak!
+curBankId=20; curMotId=0; curActionShort="cIdle"; motionFrame=0
+keyState[0x47]=true; keyState[0x01]=true; keyState[0x02]=true; tick(1, 0.016)
+keyState[0x47]=false -- keep LMB+RMB held!
+motionFrame=52.0; tick(1, 0.016)
+assert(curBankId==9600 and curMotId==8 and mod.active_plugin.state.stage=="spiral", "Held activation chord leaked into Spiral follow-up!")
+keyState[0x01]=false; keyState[0x02]=false; tick(1, 0.016) -- release clears held guard
+keyState[0x01]=true; tick(1, 0.016); keyState[0x01]=false; tick(1, 0.016)
+assert(curBankId==9600 and curMotId==24 and mod.active_plugin.state.stage=="kinsect_slash", "Fresh LMB after releasing chord did not chain")
+
+-- 16. Latest-Input-Wins (LMB then RMB before f=48 -> Secondary follow-up) & Competing Dodge Override
+curBankId=20; curMotId=0; curActionShort="cIdle"; motionFrame=0
+keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false; tick(1, 0.016)
+motionFrame=30.0; keyState[0x01]=true; tick(1, 0.016); keyState[0x01]=false
+motionFrame=38.0; keyState[0x02]=true; tick(1, 0.016); keyState[0x02]=false
+motionFrame=48.0; tick(1, 0.016)
+assert(mod.active_plugin.state.stage==nil and (curActionShort=="cBatonSpinSlashSuper" or curActionShort=="cBatonFSlash"), "Latest RMB pre-input did not override earlier LMB")
+
+-- Competing Dodge (Space) cancels earlier buffered Driver
+curBankId=20; curActionShort="cSelfJump"; motionFrame=10.0
+keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false
+assert(mod.input.peek()=="driver")
+keyState[0x20]=true; tick(1, 0.016); keyState[0x20]=false
+assert(mod.input.peek()==nil, "Competing Dodge (Space) did not cancel earlier Driver pre-input")
+
+-- 17. Mid-Combo Cancel-Frame Gate: Tornado Slash (cBatonSpinSlashSuper) f=10 -> Z buffers until f>=26
+curBankId=20; curActionShort="cBatonSpinSlashSuper"; motionFrame=10.0; tick(1, 0.016)
+keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false; tick(1, 0.016)
+assert(curBankId==20 and mod.input.peek()=="driver", "Driver fired too early before Tornado Slash cancel frame 26")
+motionFrame=26.0; tick(1, 0.016)
+assert(curBankId==9600 and curMotId==8 and mod.active_plugin.state.stage=="spiral", "Buffered Driver did not fire at Tornado Slash cancel frame 26")
+
+-- 18. Action-Enter Invalidation (damage cat=3) + Game-Native checkCommand Pre-Input
+tick(1, 0.25) -- let self_request_until expire cleanly
+curBankId=20; curActionShort="cSelfJump"; motionFrame=5.0; tick(1, 0.016)
+keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false
+assert(mod.input.peek()=="driver")
+local enterHook=hooks["app.HunterCharacter::doBaseActionEnter"]
+assert(enterHook, "doBaseActionEnter hook missing")
+enterHook.pre({[2]=hunterObj, [3]={_Category=3, _Index=5}})
+assert(mod.input.peek()==nil, "doBaseActionEnter (damage cat=3) did not invalidate buffered Driver")
+
+curActionShort="cIdle"; motionFrame=0; tick(1, 0.016)
+keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false; tick(1, 0.016)
+assert(curBankId==9600 and mod.active_plugin.state.stage=="spiral")
+motionFrame=50.0
+nativeCmdState[100]=true -- native ATTACK_00 command buffered in CommandController
+tick(1, 0.016)
+nativeCmdState[100]=false
+assert(curBankId==9600 and curMotId==24 and mod.stats.input.native_hits>=1, "Native checkCommand pre-input did not trigger Spiral follow-up")
+
+-- 19. Clean shutdown detaches all banks
 mod.shutdown()
 assert(not mod.alive and bankCount==6)
 '''

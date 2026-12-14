@@ -230,7 +230,12 @@ def package_release(tag: str | None = None) -> dict:
     )
     notes = f"""# Wilds Bracer (WB14) {tag}
 
-> **Private Test Build / 内测分发包** — 面向《怪物猎人：荒野》正式版（Retail）的 14 武器增幅护腕架构原型，当前实装 **`Wp10` 操虫棍 (Insect Glaive)** 与共有底座（增幅能量/HUD/交互式改键/手柄原生输入流）。
+> **Private Test Build / 内测分发包** — 面向《怪物猎人：荒野》正式版（Retail）的 14 武器增幅护腕架构原型，当前实装 **`Wp10` 操虫棍 (Insect Glaive)** 与共有底座（增幅能量/HUD/交互式改键/手柄原生输入流 + 混合预输入引擎）。
+
+## 本版重点更新 / Highlights (`{tag}`)
+- **混合原生 + L0 预输入引擎**（`core/input.lua`）：结合游戏原生 `CommandController:checkCommand` / `MergedVirtualInput` 与 L0 动作边界序列追踪，支持前摇提前按键缓冲、后 pressed-override（新按回避/普通招式自动覆盖旧缓冲）、受击/切招（`doBaseActionEnter`）自动清缓冲。
+- **螺旋斩派生预输入与防误触锁**：在 `Wp10` 增幅相杀螺旋斩第 48 帧前提前按轻/重攻击或回避可稳定缓存并在窗口开启瞬间自动衔接，且持续按住发动组合键（`G+左+右` / `RB+Y+B`）不会漏触发派生，直到松手再新按。
+- **飞圆斩 / 急袭斩可取消帧门控**：在飞圆斩 / 急袭斩前摇提前按 `Z` / 驱动组合键会进入预输入缓冲，到达可取消帧（`26f` / `24f`）自动派生，不再硬吞起手。
 
 ## 分发文件清单 / Release Assets
 

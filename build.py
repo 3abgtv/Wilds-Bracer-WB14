@@ -20,7 +20,7 @@ ASSETS_DIR = WB14_ROOT / "assets"
 DIST_DIR = WB14_ROOT / "dist"
 HUD_DIR = WB14_ROOT.parent / "phase2" / "local" / "ui025000" / "hud"
 
-VERSION = "0.9.1"
+VERSION = "0.9.2"
 
 CORE_MODULES = [
     "core/native.lua",
