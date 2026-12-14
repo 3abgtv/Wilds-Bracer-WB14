@@ -1,0 +1,543 @@
+"""Comprehensive Lua 5.1 & Lua 5.4 offline test suite for WB14 L0 platform, Wp10 plugin, trim tool, and L1 motbank compiler."""
+from __future__ import annotations
+
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+WB14_ROOT = Path(__file__).resolve().parent
+PHASE2_ALL_WP = WB14_ROOT.parent / "phase2" / "all_weapons"
+if str(WB14_ROOT) not in sys.path:
+    sys.path.insert(0, str(WB14_ROOT))
+if str(WB14_ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(WB14_ROOT / "tools"))
+if str(PHASE2_ALL_WP) not in sys.path:
+    sys.path.insert(0, str(PHASE2_ALL_WP))
+
+from build import DIST_DIR, assemble_lua, build_target
+from build_motbank import parse_motbank_v4, stage_wp10
+from test_all_weapons import _run_lua
+from lupa.lua54 import LuaRuntime
+
+
+MOCK_HEADER = r'''
+local now=10.0
+os.clock=function() return now end
+log={info=function() end, error=function(s) end}
+local savedFiles={}
+local function deepcopy(v)
+    if type(v)~="table" then return v end
+    local out={}
+    for k,val in pairs(v) do out[k]=deepcopy(val) end
+    return out
+end
+json={
+    dump_file=function(path,tbl) savedFiles[path]=deepcopy(tbl); return true end,
+    load_file=function(path) return deepcopy(savedFiles[path]) end,
+}
+
+local menuOpen=false
+local keyState={}
+local padState={}
+local mergedState={}
+local preUpdateCb, updateCb, drawUiCb, frameCb, resetCb
+local d2dInitCb, d2dPaintCb
+local d2dImages, d2dCalls=0, 0
+local d2dTexts={}
+
+local wpType=10
+local weaponDrawn=true
+local curActionShort="cIdle"
+local curActionCat, curActionIdx=0, 0
+local motionFrame=0.0
+local motionSpeed=1.0
+local curBankId, curMotId=20, 0
+local bankCount=6
+local dynamicBanks={}
+for i=0,bankCount-1 do dynamicBanks[i]={bankId=i, resPath="vanilla_"..i..".motbank"} end
+local parryState=0
+local chargeLv, tripleTimer, kinsectCharge=0, 0.0, 0.0
+local trippleExtraSet=false
+local skillLevels={[113]=0,[115]=0}
+local actionCtrlRequests=0
+local playerMotionCount=0
+
+local hooks={}
+local threadStorage={}
+thread={get_hook_storage=function() return threadStorage end}
+
+local currActObj={addr=5001}
+function currActObj:get_address() return self.addr end
+function currActObj:get_type_definition()
+    return {get_full_name=function() return "app.Wp"..wpType.."Action."..curActionShort end}
+end
+
+local actionIdObj={_Category=0,_Index=0}
+local actionNames={
+    "app.Wp10Action.cIdle",
+    "app.Wp10Action.cMove",
+    "app.Wp10Action.cHoldAttack",
+    "app.Wp10Action.cHoldAttackSuper",
+    "app.Wp10Action.cBatonUSlashSuper",
+    "app.Wp10Action.cBatonSSlashSuper",
+    "app.Wp10Action.cBatonSpinSlashSuper",
+    "app.Wp10Action.cBatonFSlash",
+    "app.Wp10Action.cBatonJDiveAttack",
+    "app.Wp10Action.cSelfJump",
+    "app.Wp10Action.cInsectAttackPenetrate",
+}
+
+local ctrlObj={addr=2001}
+function ctrlObj:get_address() return self.addr end
+function ctrlObj:call(k,a,b)
+    if k=="get_CurrentAction" then return currActObj end
+    if k=="get_CurrentActionID" then return {_Category=curActionCat,_Index=curActionIdx} end
+    if k=="getActionNum" then return a==0 and #actionNames or 0 end
+    if k=="getAction" and a==0 then
+        local nm=actionNames[(b or 0)+1]
+        if nm then return {get_type_definition=function() return {get_full_name=function() return nm end, get_name=function() return nm end} end} end
+    end
+    if k=="changeActionRequest" then
+        actionCtrlRequests=actionCtrlRequests+1
+        local nm=actionNames[(b or 0)+1]
+        if nm then curActionShort=nm:match("([^.]+)$") end
+        return true
+    end
+end
+
+local layerObj={addr=3001}
+function layerObj:call(k,b,i,f)
+    if k=="get_MotionBankID" then return curBankId end
+    if k=="get_MotionID" then return curMotId end
+    if k=="get_Frame" then return motionFrame end
+    if k:match("^changeMotion") then
+        curBankId=b; curMotId=i; motionFrame=0.0
+        return true
+    end
+end
+
+local motionObj={addr=4001}
+function motionObj:call(k,a,b)
+    if k=="getLayer" then return layerObj end
+    if k=="getDynamicMotionBankCount" then return bankCount end
+    if k=="setDynamicMotionBankCount" then bankCount=a end
+    if k=="getDynamicMotionBank" then return dynamicBanks[a] end
+    if k=="setDynamicMotionBank" then dynamicBanks[a]=b end
+    if k=="setupMotionBank" then playerMotionCount=playerMotionCount+1 end
+    if k=="findMotionBank" then
+        for i=0,bankCount-1 do
+            if dynamicBanks[i] and dynamicBanks[i].bankId==a then return dynamicBanks[i] end
+        end
+        return nil
+    end
+end
+
+local insectObj={addr=6001, IsAimAttackTrippleExtraGet=false}
+function insectObj:set_field(k,v) self[k]=v; if k=="IsAimAttackTrippleExtraGet" and v then trippleExtraSet=true end end
+
+local handling3={addr=7003}
+function handling3:get_address() return self.addr end
+local handling10={addr=7010}
+function handling10:get_address() return self.addr end
+function handling10:get_field(k)
+    if k=="TrippleUpTimer" then return tripleTimer end
+    if k=="ChargeAttackLv" then return chargeLv end
+    if k=="InsectChargeTimer" then return kinsectCharge end
+    if k=="_Insect" then return insectObj end
+end
+function handling10:set_field(k,v) self[k]=v end
+function handling10:call(k,v)
+    if k=="get_Insect" then return insectObj end
+    if k=="set_ParryState" then parryState=v end
+end
+
+local skillObj={addr=8001}
+function skillObj:call(k,id)
+    if k=="getSkillLv" then return skillLevels[id] or 0 end
+end
+
+local hunterObj={addr=1001}
+function hunterObj:get_address() return self.addr end
+function hunterObj:call(k,a,b,c)
+    if k=="get_IsMaster" then return true end
+    if k=="get_IsUserControl" then return true end
+    if k=="get_WeaponType" then return wpType end
+    if k=="get_WeaponHandling" then return wpType==10 and handling10 or handling3 end
+    if k=="get_Weapon" then return {_WpType=wpType} end
+    if k=="get_BaseActionController" then return ctrlObj end
+    if k=="get_IsWeaponOn" then return weaponDrawn end
+    if k=="get_HunterSkill" then return skillObj end
+    if k=="set_ActionMotionSpeed" then motionSpeed=a end
+    if k=="setBaseActionToIdle" then curBankId=20; curMotId=0; curActionShort="cIdle" end
+    if k=="changeActionRequest" then
+        actionCtrlRequests=actionCtrlRequests+1
+        local nm=actionNames[(b and b._Index or 0)+1]
+        if nm then curActionShort=nm:match("([^.]+)$") end
+        return true
+    end
+end
+
+local goObj={addr=9001}
+function goObj:get_address() return self.addr end
+function goObj:call(k) if k=="getComponent" then return motionObj end end
+
+local function makeVirtualInput(stateTbl)
+    return {
+        get_field=function(_,k) if k=="_SealAll" then return false end end,
+        call=function(_,k,idx)
+            if k=="getKey" then
+                return {call=function(__,m) if m=="get_On" then return stateTbl[idx]==true end end}
+            end
+        end,
+    }
+end
+local mergedVInput=makeVirtualInput(mergedState)
+local padVInput=makeVirtualInput(padState)
+local cmdCtrlObj={call=function(_,k)
+    if k=="get_MergedVirtualInput" then return mergedVInput end
+    if k=="get_VirtualInput" then return padVInput end
+end}
+local masterEntityObj={call=function(_,k) if k=="get_CommandController" then return cmdCtrlObj end end}
+local holderObj={call=function(_,k) if k=="get_Master" then return masterEntityObj end end}
+local playerCtrlObj={call=function(_,k) if k=="get_ControllerEntityHolder" then return holderObj end end}
+
+local playerObj={addr=9501}
+function playerObj:call(k)
+    if k=="get_Character" then return hunterObj end
+    if k=="get_Object" then return goObj end
+    if k=="get_Controller" then return playerCtrlObj end
+end
+
+local pmObj={addr=9901}
+function pmObj:call(k) if k=="getMasterPlayer" then return playerObj end end
+
+local function makeMethod(tname, mname, np)
+    local short=mname:match("^([^(]+)") or mname
+    return {
+        get_name=function() return short end,
+        get_num_params=function() return np end,
+        tname=tname,
+        mname=mname,
+    }
+end
+
+local mockMethods={
+    ["app.PlayerUtil"]={makeMethod("app.PlayerUtil","checkCommandResult",3)},
+    ["app.cPlayerCommandController"]={makeMethod("app.cPlayerCommandController","checkCancelMotion",1)},
+    ["app.HunterCharacter"]={
+        makeMethod("app.HunterCharacter","enterTent(app.mcHunterTentAction.TENT_TYPE)",1),
+        makeMethod("app.HunterCharacter","exitTent",0),
+        makeMethod("app.HunterCharacter","makeActualAttackParam(app.HitInfo, System.Boolean)",2),
+        makeMethod("app.HunterCharacter","evHit_AttackPostProcess(app.HitInfo)",1),
+    },
+    ["app.cHunterAttackPower"]={makeMethod("app.cHunterAttackPower","checkCondAttackHit",0)},
+    ["app.HitController"]={makeMethod("app.HitController","notifyHitProc",0)},
+    ["app.Wp10Action.cInsectAttackPenetrate"]={makeMethod("app.Wp10Action.cInsectAttackPenetrate","doEnter",0)},
+}
+
+local enumVals={
+    ["app.HunterDef.PARRY_STATE.SUCCESS"]=1,
+    ["app.HunterDef.PARRY_STATE.HIT"]=2,
+    ["app.PlayerKey.PAD.DASH_TOGGLE"]=28,
+    ["app.PlayerKey.PAD.CAMERA_LOCK_CHANGE"]=12,
+    ["app.PlayerKey.PAD.WEAPON_OFF"]=10,
+    ["app.PlayerKey.PAD.DASH"]=11,
+    ["app.PlayerKey.PAD.CAMERA_RESET"]=9,
+    ["app.PlayerKey.PAD.ATTACK_00"]=0,
+    ["app.PlayerKey.PAD.ATTACK_01"]=1,
+    ["app.PlayerKey.PAD.ATTACK_SP"]=2,
+    ["app.PlayerKey.PAD.DODGE"]=7,
+}
+
+sdk={
+    get_managed_singleton=function(n) if n=="app.PlayerManager" then return pmObj end end,
+    typeof=function(n) return n end,
+    to_managed_object=function(p) return p end,
+    to_int64=function(v) return type(v)=="number" and v or 0 end,
+    to_ptr=function(n) return n end,
+    find_type_definition=function(name)
+        if name=="app.cAttackParamPl" then
+            return {get_fields=function() return {{get_name=function() return "_Attack" end},{get_name=function() return "_PartsRate" end},{get_name=function() return "_TearRate" end},{get_name=function() return "_Stun" end}} end}
+        end
+        return {
+            get_methods=function() return mockMethods[name] or {} end,
+            get_method=function(_,mname)
+                for _,m in ipairs(mockMethods[name] or {}) do
+                    if m.mname==mname or m:get_name()==mname:match("^([^(]+)") then return m end
+                end
+                return nil
+            end,
+            get_field=function(_,fname)
+                local k=name.."."..fname
+                if enumVals[k]~=nil then return {get_data=function() return enumVals[k] end} end
+                return nil
+            end,
+        }
+    end,
+    hook=function(m, pre, post)
+        hooks[m.tname.."::"..m:get_name()]={pre=pre, post=post}
+    end,
+    create_resource=function(rtype, path)
+        return {
+            path=path,
+            create_holder=function(self, htype)
+                return {
+                    path=path,
+                    add_ref=function(h) return h end,
+                    call=function(h,k) if k=="get_ResourcePath" then return h.path end end,
+                }
+            end,
+        }
+    end,
+    create_instance=function(tname)
+        if tname=="via.motion.DynamicMotionBank" then
+            local obj={holder=nil, bankId=nil}
+            function obj:add_ref() return self end
+            function obj:get_address() return 4500 end
+            function obj:call(k,v)
+                if k=="set_MotionBank" then self.holder=v end
+                if k=="get_MotionBank" then return self.holder end
+            end
+            return obj
+        elseif tname=="app.cAttackParamPl" then
+            local obj={_Attack=0,_PartsRate=1.0,_TearRate=1.0,_Stun=0.0, addr=8800}
+            function obj:add_ref() return self end
+            function obj:get_address() return self.addr end
+            function obj:call() end
+            function obj:get_field(k) return self[k] end
+            function obj:set_field(k,v) self[k]=v end
+            return obj
+        end
+        return {add_ref=function(s) return s end, call=function() end}
+    end,
+    set_native_field=function(o,td,k,v) if o then o[k]=v end end,
+}
+
+ValueType={new=function(td) return {_Category=0,_Index=0} end}
+
+reframework={
+    is_drawing_ui=function() return menuOpen end,
+    is_key_down=function(_,vk) return keyState[vk]==true end,
+}
+
+re={
+    on_pre_application_entry=function(e,fn) preUpdateCb=fn end,
+    on_application_entry=function(e,fn) updateCb=fn end,
+    on_draw_ui=function(fn) drawUiCb=fn end,
+    on_frame=function(fn) frameCb=fn end,
+    on_script_reset=function(fn) resetCb=fn end,
+}
+
+d2d={
+    register=function(i,p) d2dInitCb=i; d2dPaintCb=p end,
+    Image={new=function(name) d2dImages=d2dImages+1; return {name=name} end},
+    Font={new=function() return {} end},
+    surface_size=function() return 1920,1080 end,
+    image=function() d2dCalls=d2dCalls+1 end,
+    text=function(_,s) d2dTexts[#d2dTexts+1]=s end,
+}
+
+imgui={tree_node=function() return false end}
+draw={filled_rect=function() end, text=function() end}
+'''
+
+
+TESTS = r'''
+local function tick(n, dt)
+    dt=dt or 0.12
+    for i=1,n do
+        now=now+dt
+        if preUpdateCb then preUpdateCb() end
+        if updateCb then updateCb() end
+        if frameCb then frameCb() end
+        if mod.active_plugin and curBankId==mod.active_plugin.bank_id then motionFrame=motionFrame+1.0 end
+    end
+end
+
+-- 1. Bootstrap reaches ready after >=1.5s and >=10 samples
+assert(mod.startup.phase=="waiting_player" and not mod.alive)
+tick(16, 0.12)
+assert(mod.startup.phase=="ready" and mod.alive and mod.stats.ready, "bootstrap failed")
+assert(mod.active_plugin and mod.active_plugin.wp_type==10 and mod.active_plugin.ready, "Wp10 not active")
+assert(bankCount==7 and dynamicBanks[6].holder.path=="wb_boost/wp10/wb10_ex.motbank", "Wp10 bank not attached")
+
+-- 2. D2D HUD initializes 75 sprites & paints Wp10 badge
+d2dInitCb()
+assert(d2dImages==75, "expected 75 D2D images, got "..tostring(d2dImages))
+d2dPaintCb()
+assert(d2dCalls==5, "expected 5 D2D image draws, got "..tostring(d2dCalls))
+
+-- 3. Neutral Boost (G) activates Boost + plays wpEX10_00_000 (slot 0)
+keyState[0x47]=true; tick(1, 0.016); keyState[0x47]=false; tick(1, 0.016)
+assert(mod.boost.is_active(), "Boost did not activate on G")
+assert(mod.boost.state.reserve==200, "Boost reserve did not decrement to 200")
+assert(curBankId==9600 and curMotId==0 and mod.active_plugin.stats.gestures==1, "standing gesture did not play")
+
+-- 4. Mid-combo seamless Boost during Tornado Slash (does NOT interrupt move!)
+mod.boost.deactivate(false, "test_reset")
+curBankId=20; curMotId=99; curActionShort="cBatonSpinSlashSuper"
+keyState[0x47]=true; tick(1, 0.016); keyState[0x47]=false; tick(1, 0.016)
+assert(mod.boost.is_active(), "Seamless Tornado Boost failed")
+assert(curBankId==20, "Seamless Boost must NOT override Tornado Slash motion")
+
+-- 5. Boosted Offset Spiral (Z) -> Offset Window + Damage Clone & Restore -> Kinsect Slash Combo (LMB)
+curActionShort="cIdle"; motionFrame=0
+keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false; tick(1, 0.016)
+assert(curBankId==9600 and curMotId==8 and mod.active_plugin.state.stage=="spiral", "Offset Spiral failed")
+assert(mod.active_plugin.stats.spirals==1)
+for _=1,12 do tick(1, 0.016) end -- advance into frames 10..48 offset window
+local notifyHook=hooks["app.HitController::notifyHitProc"]
+assert(notifyHook)
+notifyHook.pre({})
+assert(parryState==1 and mod.offset.triggers==1 and mod.active_plugin.stats.offsets==1, "Offset failed inside Spiral window")
+
+-- Verify makeActualAttackParam clones without mutating base attack data
+local baseAtk={_Attack=100,_PartsRate=1.0,_TearRate=1.0,_Stun=10.0, addr=8899}
+function baseAtk:get_field(k) return self[k] end
+function baseAtk:set_field(k,v) self[k]=v end
+local hitObj={addr=8898, ["<AttackData>k__BackingField"]=baseAtk, ["<DamageAttackData>k__BackingField"]=baseAtk}
+function hitObj:get_field(k) return self[k] end
+function hitObj:set_field(k,v) self[k]=v end
+local dmgHook=hooks["app.HunterCharacter::makeActualAttackParam"]
+dmgHook.pre({[2]=hunterObj,[3]=hitObj})
+assert(hitObj["<AttackData>k__BackingField"]~=baseAtk, "expected cloned attack param")
+assert(hitObj["<AttackData>k__BackingField"]._Attack==135, "expected 1.35x Spiral MV -> 135, got "..tostring(hitObj["<AttackData>k__BackingField"]._Attack))
+assert(baseAtk._Attack==100, "base AttackData must NOT be mutated!")
+
+-- Chain LMB at frame >= 48 into Kinsect Slash Combo (ID 24) -> triggers multi-extract
+motionFrame=50.0; keyState[0x01]=true; tick(1, 0.016); keyState[0x01]=false; tick(1, 0.016)
+assert(curBankId==9600 and curMotId==24 and mod.active_plugin.state.stage=="kinsect_slash", "Kinsect Slash Combo chain failed")
+assert(trippleExtraSet and mod.active_plugin.stats.multi_extracts>=1)
+
+-- 6. 3-Extract + Boost Aerial Attack Speedup & Clean Reset
+curBankId=20; curMotId=120; mod.active_plugin.state.stage=nil
+tripleTimer=25.0; curActionShort="cSelfJump"; tick(1, 0.016)
+assert(math.abs(motionSpeed-1.20)<0.001, "Expected 1.20x aerial speed with 3-Extract + Boost")
+curActionShort="cIdle"; tick(1, 0.016)
+assert(math.abs(motionSpeed-1.0)<0.001, "Expected motionSpeed restored to 1.0")
+
+-- 7. Hot-swap to Wp03 cleanly detaches Wp10 Bank 9600 and short-circuits, then swap back reattaches
+wpType=3; curActionShort="cIdle"; tick(1, 0.016)
+assert(mod.active_plugin==nil, "expected nil plugin for unregistered Wp03")
+assert(bankCount==6, "expected Wp10 Bank detached cleanly on weapon swap, got "..tostring(bankCount))
+wpType=10; tick(1, 0.016)
+assert(mod.active_plugin and mod.active_plugin.wp_type==10 and bankCount==7, "expected Wp10 reattached on swap back")
+
+-- 8. Config save/load persistence & invalid key sanitization
+mod.boost.deactivate(false, "cfg_test")
+mod.boost.state.reserve=300
+mod.cfg.boost_key=0x56 -- V
+assert(mod.save_config(), "save_config failed")
+mod.cfg.boost_key=0x47
+assert(mod.load_config(), "load_config failed")
+assert(mod.cfg.boost_key==0x56, "load_config did not restore boost_key=0x56")
+savedFiles[mod.CONFIG_FILE].boost_key=9999
+mod.load_config()
+assert(mod.cfg.boost_key==0x47, "invalid key 9999 was not sanitized to 0x47")
+
+-- 9. Interactive key capture (Esc cancel, capture V, release_required anti-leak latch)
+menuOpen=true
+mod.hotkey.begin("boost_key")
+keyState[0x1B]=true -- Esc cancels without changing key
+assert(not mod.hotkey.poll() and mod.hotkey.capture==nil and mod.cfg.boost_key==0x47, "Esc cancel failed")
+keyState[0x1B]=false
+
+mod.hotkey.begin("boost_key")
+keyState[0x56]=true -- hold V while menu is open
+assert(mod.hotkey.poll()==true, "hotkey.poll did not bind V")
+assert(mod.cfg.boost_key==0x56 and mod.hotkey.release_required==true, "V bind or release_required latch missing")
+menuOpen=false
+tick(1, 0.016) -- closing menu while still holding V must NOT trigger Boost!
+assert(not mod.boost.is_active(), "Held bound key leaked Boost trigger after closing menu!")
+keyState[0x56]=false; tick(1, 0.016) -- releasing clears latch
+assert(mod.hotkey.release_required==false, "release_required latch did not clear on release")
+keyState[0x56]=true; tick(1, 0.016); keyState[0x56]=false; tick(1, 0.016)
+assert(mod.boost.is_active(), "Rebound V key did not activate Boost")
+
+-- 10. Internal conflict detection (driver_key == boost_key suppresses single-key Driver)
+mod.boost.deactivate(false, "conflict_test")
+mod.boost.state.reserve=300
+curBankId=20; curMotId=0; curActionShort="cIdle"
+mod.cfg.driver_key=0x56
+assert(mod.hotkey.conflict("driver_key")=="boost_key", "expected driver_key conflict with boost_key")
+keyState[0x56]=true; tick(1, 0.016); keyState[0x56]=false; tick(1, 0.016)
+assert(mod.boost.is_active() and mod.active_plugin.state.stage=="gesture", "conflicting key should trigger Boost, not Driver")
+mod.hotkey.reset_all()
+assert(mod.cfg.boost_key==0x47 and mod.cfg.driver_key==0x5A, "reset_all failed")
+tick(1, 0.016)
+assert(mod.hotkey.release_required==false, "release_required should clear once keys are up")
+
+-- 11. Beta KBM Driver chord: G + LMB + RMB triggers Offset Spiral (ID 8), NOT Boost gesture
+mod.boost.deactivate(false, "chord_test")
+mod.boost.state.reserve=300
+curBankId=20; curMotId=0; curActionShort="cIdle"; motionFrame=0
+keyState[0x47]=true; keyState[0x01]=true; keyState[0x02]=true
+tick(1, 0.016)
+keyState[0x47]=false; keyState[0x01]=false; keyState[0x02]=false
+tick(1, 0.016)
+assert(mod.boost.is_active(), "Beta KBM chord did not activate Boost")
+assert(curBankId==9600 and curMotId==8 and mod.active_plugin.state.stage=="spiral", "Beta KBM G+LMB+RMB chord failed to trigger Offset Spiral")
+
+-- 12. Beta Gamepad chords: L3+R3 Boost -> RB+Y+B Offset Spiral -> Y Kinsect Slash Combo
+mod.boost.deactivate(false, "pad_test")
+mod.boost.state.reserve=300
+curBankId=20; curMotId=0; curActionShort="cIdle"; motionFrame=0
+padState[28]=true; padState[12]=true -- L3 + R3
+tick(1, 0.016)
+padState[28]=false; padState[12]=false
+tick(1, 0.016)
+assert(mod.boost.is_active() and curBankId==9600 and curMotId==0, "Gamepad L3+R3 failed to trigger Neutral Boost")
+
+curBankId=20; curMotId=0; curActionShort="cIdle"; motionFrame=0
+padState[10]=true; padState[0]=true; padState[1]=true -- RB + Y + B
+tick(1, 0.016)
+padState[10]=false; padState[0]=false; padState[1]=false
+tick(1, 0.016)
+assert(curBankId==9600 and curMotId==8 and mod.active_plugin.state.stage=="spiral", "Gamepad RB+Y+B failed to trigger Offset Spiral")
+
+motionFrame=50.0; padState[0]=true; tick(1, 0.016); padState[0]=false; tick(1, 0.016)
+assert(curBankId==9600 and curMotId==24 and mod.active_plugin.state.stage=="kinsect_slash", "Gamepad Y follow-up to Kinsect Slash Combo failed")
+
+-- 13. Clean shutdown detaches all banks
+mod.shutdown()
+assert(not mod.alive and bankCount==6)
+'''
+
+
+def main():
+    stage_wp10()
+    res = build_target("wp10", True)
+
+    for key in ("wp10", "all"):
+        src = assemble_lua(["wp10"], key, f"WildsBracer_Test_{key}")
+        chunk = MOCK_HEADER + "\nlocal mod=(function()\n" + src + "\nend)()\n" + TESTS
+        _run_lua(chunk, f"wb14-{key}-lua51")
+        LuaRuntime().execute(chunk)
+        print(f"PASS {key}: Lua 5.1 & Lua 5.4 full L0+Wp10+D2D test suite OK")
+
+        zpath = Path(res[key]["zip"])
+        with zipfile.ZipFile(zpath, "r") as z:
+            assert z.testzip() is None
+            names = set(z.namelist())
+            assert "natives/stm/wb_boost/wp10/wb10_ex.motbank.4" in names
+            assert "natives/stm/wb_boost/wp10/wb10_ex.motlist.992" in names
+            assert "reframework/images/WB14/cap.png" in names
+            parsed = parse_motbank_v4(z.read("natives/stm/wb_boost/wp10/wb10_ex.motbank.4"))
+            assert parsed["entries"][0]["bank_id"] == 9600
+
+    # Verify trimmed reference mods
+    trim_rep = json.loads((DIST_DIR / "trim_report.json").read_text(encoding="utf-8"))
+    for mod_key in ("long_sword", "charge_blade"):
+        zp = Path(trim_rep[mod_key]["output"])
+        assert zp.is_file()
+        with zipfile.ZipFile(zp, "r") as z:
+            assert z.testzip() is None
+            if mod_key == "long_sword":
+                for n in z.namelist():
+                    assert "ls_radiance_v23" not in n and "ls_radiance_v37" not in n and "ls_gesture_v1" not in n
+    print("ALL WB14 BUILDS, TRIMMED REF ZIPS, AND LUA 5.1/5.4 TESTS PASSED!")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,66 @@
+-- MODULE lifecycle
+do
+local initialize=(function()
+-- Runtime wiring for all L0 modules + registered L2 weapon plugins.
+return function(mod)
+    local function run(label,fn,...)
+        local ok,err=pcall(fn,...)
+        if not ok then mod.fail(label,err) end
+        return ok
+    end
+
+    local okCore=run("command_result",mod.command_result.install)
+        and run("input.install",mod.input.install)
+        and run("boost",mod.boost.install)
+        and run("damage",mod.damage.install)
+        and run("offset",mod.offset.install)
+        and run("hud",mod.hud.install)
+
+    if mod.register_all_plugins then
+        run("register_plugins",mod.register_all_plugins,mod)
+    end
+
+    mod.alive=true
+    mod.stats.ready=okCore==true
+
+    function mod.tick()
+        if not mod.alive then return end
+        local now=os.clock()
+        run("sync_player",mod.sync_player)
+        run("input",mod.input.update)
+        run("boost.step",mod.boost.step,now)
+        if mod.cfg.enabled and mod.active_plugin and mod.active_plugin.on_tick then
+            run("plugin.tick",mod.active_plugin.on_tick,mod,now)
+        end
+        if mod.status_dirty then mod.save_status() end
+    end
+
+    function mod.render()
+        if mod.alive and mod.hud and mod.hud.draw_fallback then
+            mod.hud.draw_fallback()
+        end
+    end
+
+    function mod.shutdown()
+        if not mod.alive then return end
+        mod.teardown_active("shutdown")
+        if mod.motion_banks then mod.motion_banks.detach_all() end
+        if mod.hotkey then mod.hotkey.cancel() end
+        if mod.input then mod.input.clear() end
+        mod.alive=false
+        mod.save_status()
+    end
+
+    if re and re.on_application_entry then
+        re.on_application_entry("UpdateBehavior",mod.tick)
+    end
+    if re and re.on_frame then
+        re.on_frame(mod.render)
+    end
+    if re and re.on_script_reset then
+        re.on_script_reset(mod.shutdown)
+    end
+end
+end)()
+initialize(mod)
+end

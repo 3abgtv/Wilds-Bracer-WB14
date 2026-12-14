@@ -1,0 +1,13 @@
+dist/
+assets/
+__pycache__/
+*.pyc
+*.zip
+*.7z
+*.rar
+*.dll
+*.motlist.*
+*.motbank.*
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,109 @@
+-- MODULE core/config
+do
+local initialize=(function()
+-- Persistent JSON configuration loader, validator, and saver.
+return function(mod)
+    local defaults={
+        enabled=true,
+        language="zh",
+        boost_hud=true,
+        hud_scale=1.0,
+        hud_x=0,
+        hud_y=0,
+        input_buffer=0.35,
+        boost_key=0x47,
+        driver_key=0x5A,
+        reset_key=0x08,
+        enable_driver_chord=true,
+        enable_driver_hotkey=true,
+        pad_boost_preset=1,
+        pad_driver_preset=1,
+        boost_status=true,
+        boost_focus=true,
+        boost_prolonger=true,
+        weapon_keys={},
+    }
+
+    local function clamp_cfg(k,lo,hi)
+        local v=mod.cfg[k]
+        if type(v)~="number" or v~=v or v<lo or v>hi then
+            mod.cfg[k]=defaults[k]
+        end
+    end
+
+    function mod.save_config()
+        if not (json and json.dump_file) then return false end
+        local ok,res=pcall(json.dump_file,mod.CONFIG_FILE,mod.cfg)
+        if not ok or res==false then
+            if mod.fail then mod.fail("config.save",res) end
+            return false
+        end
+        return true
+    end
+
+    function mod.load_config()
+        local saved=nil
+        local loaded=false
+        if json and json.load_file then
+            local ok,data=pcall(json.load_file,mod.CONFIG_FILE)
+            if ok and type(data)=="table" then
+                saved=data
+                loaded=true
+            end
+        end
+
+        mod.cfg=mod.cfg or {}
+        for k,def in pairs(defaults) do
+            local cand=saved and saved[k]
+            if k=="weapon_keys" then
+                local clean={}
+                if type(cand)=="table" then
+                    for wid,slots in pairs(cand) do
+                        if type(wid)=="string" and type(slots)=="table" then
+                            local cs={}
+                            for slot,code in pairs(slots) do
+                                if (slot=="boost_key" or slot=="driver_key" or slot=="reset_key")
+                                    and mod.hotkey and mod.hotkey.valid(code) then
+                                    cs[slot]=code
+                                end
+                            end
+                            clean[wid]=cs
+                        end
+                    end
+                end
+                mod.cfg.weapon_keys=clean
+            elseif cand~=nil and type(cand)==type(def) then
+                mod.cfg[k]=cand
+            elseif mod.cfg[k]==nil or type(mod.cfg[k])~=type(def) then
+                mod.cfg[k]=def
+            end
+        end
+
+        if mod.hotkey and mod.hotkey.valid then
+            if not mod.hotkey.valid(mod.cfg.boost_key) then mod.cfg.boost_key=defaults.boost_key end
+            if not mod.hotkey.valid(mod.cfg.driver_key) then mod.cfg.driver_key=defaults.driver_key end
+            if not mod.hotkey.valid(mod.cfg.reset_key) then mod.cfg.reset_key=defaults.reset_key end
+        end
+
+        clamp_cfg("hud_scale",0.3,4.0)
+        clamp_cfg("hud_x",-2000,2000)
+        clamp_cfg("hud_y",-2000,2000)
+        clamp_cfg("input_buffer",0.1,1.0)
+        clamp_cfg("pad_boost_preset",1,3)
+        clamp_cfg("pad_driver_preset",1,3)
+        if mod.cfg.language~="zh" and mod.cfg.language~="en" then
+            mod.cfg.language=defaults.language
+        end
+
+        if not loaded then
+            mod.save_config()
+        end
+        return true
+    end
+
+    mod.config={defaults=defaults,load=mod.load_config,save=mod.save_config}
+    mod.load_config()
+end
+end)()
+initialize(mod)
+end
