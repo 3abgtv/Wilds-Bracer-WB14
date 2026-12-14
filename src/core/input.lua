@@ -20,12 +20,19 @@ return function(mod)
         last_action_short=nil,
         self_request_until=0,
         hook_installed=false,
+        listeners={},
         cc=nil,
         merged=nil,
         stats={queued=0,consumed=0,cancelled=0,expired=0,native_hits=0},
     }
     mod.input=inp
     mod.stats.input=inp.stats
+
+    function inp.add_action_listener(fn)
+        if type(fn)=="function" then
+            inp.listeners[#inp.listeners+1]=fn
+        end
+    end
 
     inp.VK={
         G=0x47, Z=0x5A, X=0x58, C=0x43, V=0x56,
@@ -103,6 +110,9 @@ return function(mod)
 
     function inp.on_action_enter(cat,idx,short)
         inp.action_seq=inp.action_seq+1
+        for _,fn in ipairs(inp.listeners) do
+            pcall(fn,cat,idx,short)
+        end
         if os.clock()<=inp.self_request_until then return end
         inp.clear_ex_window()
         local keep=false

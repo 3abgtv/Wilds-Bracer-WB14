@@ -20,7 +20,7 @@ ASSETS_DIR = WB14_ROOT / "assets"
 DIST_DIR = WB14_ROOT / "dist"
 HUD_DIR = WB14_ROOT.parent / "phase2" / "local" / "ui025000" / "hud"
 
-VERSION = "0.9.2"
+VERSION = "0.9.3"
 
 CORE_MODULES = [
     "core/native.lua",
@@ -30,6 +30,7 @@ CORE_MODULES = [
     "core/player.lua",
     "core/command_result.lua",
     "core/input.lua",
+    "core/motion_player.lua",
     "boost/state.lua",
     "combat/damage.lua",
     "combat/offset.lua",

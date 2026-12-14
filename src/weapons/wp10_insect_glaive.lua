@@ -81,44 +81,45 @@ return function(mod)
 
     local function request_carrier(shortName)
         local entry=p.action_map[shortName]
-        local h=mod.cache.hunter
-        if not (entry and h) then return false end
-        if mod.input and mod.input.mark_self_request then mod.input.mark_self_request() end
-        local aidTD=sdk.find_type_definition("ace.ACTION_ID")
-        local ok=false
-        if aidTD and ValueType and ValueType.new and sdk.set_native_field then
-            ok=pcall(function()
-                local aid=ValueType.new(aidTD)
-                sdk.set_native_field(aid,aidTD,"_Category",entry.cat)
-                sdk.set_native_field(aid,aidTD,"_Index",entry.idx)
-                h:call("changeActionRequest",0,aid,false)
-            end)
+        if not entry then return false end
+        if mod.motion_player and mod.motion_player.handoff_carrier then
+            return mod.motion_player.handoff_carrier(entry.cat,entry.idx,shortName)
         end
-        if not ok and mod.cache.action_ctrl then
-            ok=pcall(function() mod.cache.action_ctrl:call("changeActionRequest",entry.cat,entry.idx) end)
-        end
-        return ok
+        return false
     end
 
-    local function play_ex(motId,endFrame,stageName,carrierShort)
-        local layer=mod.cache.layer
-        if not (p.ready and layer) then return false end
-        if carrierShort then request_carrier(carrierShort) end
-        local ok=pcall(function()
-            layer:call("changeMotion(System.UInt32, System.UInt32, System.Single)",p.bank_id,motId,0.0)
-        end)
-        if not ok then
-            ok=pcall(function() layer:call("changeMotion",p.bank_id,motId,0.0) end)
-        end
+    local function play_ex(motId,endFrame,stageName,carrierShort,opts)
+        if not (p.ready and mod.motion_player) then return false end
+        opts=opts or {}
+        local entry=carrierShort and p.action_map[carrierShort] or nil
+        local carrier=entry and {short=carrierShort,cat=entry.cat,idx=entry.idx} or nil
+        local ok=mod.motion_player.play({
+            bank_id=p.bank_id,
+            mot_id=motId,
+            end_frame=endFrame or 120.0,
+            stage=stageName,
+            carrier=carrier,
+            start_frame=opts.start_frame or 0.0,
+            blend_in=opts.blend_in or 4.0,
+            blend_out=opts.blend_out or 5.0,
+            root_rate=opts.root_rate or {1.0,1.0,1.0},
+            ex_window=(stageName=="spiral" or stageName=="kinsect_slash") and ("wp10_"..stageName) or nil,
+            lock_weapon_constraint=opts.lock_weapon_constraint==true,
+            on_entered=function()
+                p.state.stage=stageName
+                p.state.mot_id=motId
+                p.state.end_frame=endFrame or 120.0
+                p.state.carrier_action=mod.current_action(mod.cache.hunter)
+            end,
+            on_finished=function()
+                p.state.stage=nil
+                p.state.mot_id=nil
+            end,
+        })
         if ok then
             p.state.stage=stageName
             p.state.mot_id=motId
-            p.state.end_frame=endFrame or 120
-            local act=mod.current_action(mod.cache.hunter)
-            p.state.carrier_action=act
-            if (stageName=="spiral" or stageName=="kinsect_slash") and mod.input and mod.input.begin_ex_window then
-                mod.input.begin_ex_window("wp10_"..stageName)
-            end
+            p.state.end_frame=endFrame or 120.0
         end
         return ok
     end
@@ -181,7 +182,7 @@ return function(mod)
 
     function p.on_teardown(m,reason)
         restore_speed()
-        if mod.input and mod.input.clear_ex_window then mod.input.clear_ex_window() end
+        if mod.motion_player then mod.motion_player.stop(reason or "teardown",false) end
         p.state.stage=nil;p.state.mot_id=nil;p.state.carrier_action=nil;p.state.preview_id=nil
         p.bank_part=nil
         p.ready=false
@@ -189,7 +190,7 @@ return function(mod)
 
     function p.on_emergency_reset(m)
         restore_speed()
-        if mod.input and mod.input.clear_ex_window then mod.input.clear_ex_window() end
+        if mod.motion_player then mod.motion_player.stop("emergency_reset",false) end
         p.state.stage=nil;p.state.mot_id=nil;p.state.preview_id=nil
         if mod.cache.hunter then pcall(function() mod.cache.hunter:call("setBaseActionToIdle") end) end
     end
@@ -197,7 +198,7 @@ return function(mod)
     function p.trigger_gesture(seamless)
         local drawn=mod.is_weapon_drawn()
         local mot=drawn and 0 or 4 -- wpEX10_00_000 (drawn) / 004 (stowed)
-        local ok=play_ex(mot,drawn and 110 or 130,"gesture",seamless and nil or (drawn and "cIdle" or nil))
+        local ok=play_ex(mot,drawn and 110 or 130,"gesture",seamless and nil or (drawn and "cIdle" or nil),{lock_weapon_constraint=not drawn})
         if ok then p.stats.gestures=p.stats.gestures+1 end
         return ok
     end
@@ -305,36 +306,23 @@ return function(mod)
             p.state.powder_fired=false
         end
 
-        -- Active EX stage progression (using layer clock on native Bank 9600)
-        if p.state.stage and layer then
-            local bid=layer:call("get_MotionBankID")
-            local f=layer:call("get_Frame") or 0.0
-            if bid==p.bank_id then
-                -- Boosted Offset Spiral follow-up window (Dodge / Primary -> Kinsect Slash Combo, Secondary -> Tornado Slash / Overhead Smash)
-                if p.state.stage=="spiral" and f>=48.0 then
-                    local fu=mod.input.consume_followup and mod.input.consume_followup({"dodge","primary","secondary"})
-                    if fu=="dodge" then
-                        p.state.stage=nil;p.state.mot_id=nil
-                        if mod.input.clear_ex_window then mod.input.clear_ex_window() end
-                        return
-                    elseif fu=="primary" or mod.input.attack_down("primary") then
-                        p.trigger_kinsect_slash();return
-                    elseif fu=="secondary" or mod.input.attack_down("secondary") then
-                        p.state.stage=nil;p.state.mot_id=nil
-                        if mod.input.clear_ex_window then mod.input.clear_ex_window() end
-                        request_carrier(p.state.triple_up and "cBatonSpinSlashSuper" or "cBatonFSlash")
-                        return
-                    end
+        -- Active EX stage progression (using L0 motion_player stale-guarded frame sampling)
+        if mod.motion_player and mod.motion_player.stage()=="spiral" then
+            local f,ready=mod.motion_player.sample_frame()
+            if ready and f and f>=48.0 then
+                local fu=mod.input.consume_followup and mod.input.consume_followup({"dodge","primary","secondary"})
+                if fu=="dodge" then
+                    mod.motion_player.stop("dodge_cancel",true)
+                    return
+                elseif fu=="primary" or mod.input.attack_down("primary") then
+                    p.trigger_kinsect_slash();return
+                elseif fu=="secondary" or mod.input.attack_down("secondary") then
+                    request_carrier(p.state.triple_up and "cBatonSpinSlashSuper" or "cBatonFSlash")
+                    return
                 end
-                if f>=(p.state.end_frame-1.5) then
-                    p.state.stage=nil;p.state.mot_id=nil
-                    if mod.input and mod.input.clear_ex_window then mod.input.clear_ex_window() end
-                end
-            else
-                -- Carrier exited naturally
-                p.state.stage=nil;p.state.mot_id=nil
-                if mod.input and mod.input.clear_ex_window then mod.input.clear_ex_window() end
             end
+        elseif mod.motion_player and not mod.motion_player.stage() and p.state.stage then
+            p.state.stage=nil;p.state.mot_id=nil
         end
 
         -- Handle buffered Boost / Driver inputs

@@ -11,6 +11,7 @@ return function(mod)
 
     local okCore=run("command_result",mod.command_result.install)
         and run("input.install",mod.input.install)
+        and run("motion_player.install",mod.motion_player.install)
         and run("boost",mod.boost.install)
         and run("damage",mod.damage.install)
         and run("offset",mod.offset.install)
@@ -28,6 +29,7 @@ return function(mod)
         local now=os.clock()
         run("sync_player",mod.sync_player)
         run("input",mod.input.update)
+        run("motion_player.step",mod.motion_player.step)
         run("boost.step",mod.boost.step,now)
         if mod.cfg.enabled and mod.active_plugin and mod.active_plugin.on_tick then
             run("plugin.tick",mod.active_plugin.on_tick,mod,now)
@@ -44,6 +46,7 @@ return function(mod)
     function mod.shutdown()
         if not mod.alive then return end
         mod.teardown_active("shutdown")
+        if mod.motion_player then mod.motion_player.stop("shutdown",false) end
         if mod.motion_banks then mod.motion_banks.detach_all() end
         if mod.hotkey then mod.hotkey.cancel() end
         if mod.input then mod.input.clear() end

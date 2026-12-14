@@ -58,6 +58,8 @@ return function(mod)
                 imgui.text(string.format("%s: %d | %s: %d | %s: %d",t.cmd_overrides,mod.command_result.overrides or 0,t.dmg_modified,mod.damage.modified or 0,t.offset_triggers,mod.offset.triggers or 0))
                 local is=(mod.stats and mod.stats.input) or {}
                 imgui.text(string.format("Pre-input: Q %d / C %d / X %d / Native %d",is.queued or 0,is.consumed or 0,is.cancelled or 0,is.native_hits or 0))
+                local ms=(mod.stats and mod.stats.motion_player) or {}
+                imgui.text(string.format("Motion: plays %d / blends %d / rootRestores %d / staleBlocked %d",ms.plays or 0,ms.blends or 0,ms.root_restores or 0,ms.stale_blocked or 0))
                 imgui.text(string.format("%s: %d | HUD images: %d",t.status_errors,mod.stats.errors or 0,mod.hud.images_loaded or 0))
                 if mod.stats.error then imgui.text(tostring(mod.stats.error)) end
                 imgui.tree_pop()

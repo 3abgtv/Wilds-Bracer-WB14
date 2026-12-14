@@ -42,6 +42,11 @@ local keyState={}
 local padState={}
 local mergedState={}
 local nativeCmdState={}
+local rootTransRate={x=1.0,y=1.0,z=1.0}
+local deferCarrier=false
+local staleFrameOnChange=false
+local lastBlendArgs=nil
+Vector3f={new=function(x,y,z) return {x=x,y=y,z=z} end}
 local preUpdateCb, updateCb, drawUiCb, frameCb, resetCb
 local d2dInitCb, d2dPaintCb
 local d2dImages, d2dCalls=0, 0
@@ -108,12 +113,14 @@ function ctrlObj:call(k,a,b)
 end
 
 local layerObj={addr=3001}
-function layerObj:call(k,b,i,f)
+function layerObj:call(k,b,i,f,bf,mode,curve)
     if k=="get_MotionBankID" then return curBankId end
     if k=="get_MotionID" then return curMotId end
     if k=="get_Frame" then return motionFrame end
     if k:match("^changeMotion") then
-        curBankId=b; curMotId=i; motionFrame=0.0
+        curBankId=b; curMotId=i
+        if not staleFrameOnChange then motionFrame=f or 0.0 end
+        if bf~=nil then lastBlendArgs={b=b,i=i,f=f,bf=bf,mode=mode,curve=curve} end
         return true
     end
 end
@@ -158,6 +165,12 @@ function skillObj:call(k,id)
     if k=="getSkillLv" then return skillLevels[id] or 0 end
 end
 
+local weaponObj={addr=1200,_WpType=10,stopInterpCalls=0}
+function weaponObj:get_address() return self.addr end
+function weaponObj:call(k)
+    if k=="forceStopHandToOffInterpolation" then self.stopInterpCalls=self.stopInterpCalls+1 end
+end
+
 local hunterObj={addr=1001}
 function hunterObj:get_address() return self.addr end
 function hunterObj:call(k,a,b,c)
@@ -165,16 +178,20 @@ function hunterObj:call(k,a,b,c)
     if k=="get_IsUserControl" then return true end
     if k=="get_WeaponType" then return wpType end
     if k=="get_WeaponHandling" then return wpType==10 and handling10 or handling3 end
-    if k=="get_Weapon" then return {_WpType=wpType} end
+    if k=="get_Weapon" then weaponObj._WpType=wpType; return weaponObj end
     if k=="get_BaseActionController" then return ctrlObj end
     if k=="get_IsWeaponOn" then return weaponDrawn end
     if k=="get_HunterSkill" then return skillObj end
     if k=="set_ActionMotionSpeed" then motionSpeed=a end
+    if k=="get_ActionRootTransRate" then return {x=rootTransRate.x,y=rootTransRate.y,z=rootTransRate.z} end
+    if k=="set_ActionRootTransRate(via.vec3)" then rootTransRate={x=a.x,y=a.y,z=a.z}; return true end
     if k=="setBaseActionToIdle" then curBankId=20; curMotId=0; curActionShort="cIdle" end
     if k=="changeActionRequest" then
         actionCtrlRequests=actionCtrlRequests+1
-        local nm=actionNames[(b and b._Index or 0)+1]
-        if nm then curActionShort=nm:match("([^.]+)$") end
+        if not deferCarrier then
+            local nm=actionNames[(b and b._Index or 0)+1]
+            if nm then curActionShort=nm:match("([^.]+)$") end
+        end
         return true
     end
 end
@@ -237,11 +254,17 @@ local mockMethods={
     ["app.cHunterAttackPower"]={makeMethod("app.cHunterAttackPower","checkCondAttackHit",0)},
     ["app.HitController"]={makeMethod("app.HitController","notifyHitProc",0)},
     ["app.Wp10Action.cInsectAttackPenetrate"]={makeMethod("app.Wp10Action.cInsectAttackPenetrate","doEnter",0)},
+    ["app.Weapon"]={
+        makeMethod("app.Weapon","doWeaponVisualTrack",0),
+        makeMethod("app.Weapon","constraint(System.Boolean)",1),
+    },
 }
 
 local enumVals={
     ["app.HunterDef.PARRY_STATE.SUCCESS"]=1,
     ["app.HunterDef.PARRY_STATE.HIT"]=2,
+    ["via.motion.InterpolationMode.CrossFade"]=1,
+    ["via.motion.InterpolationCurve.Smooth"]=2,
     ["app.PlayerKey.PAD.DASH_TOGGLE"]=28,
     ["app.PlayerKey.PAD.CAMERA_LOCK_CHANGE"]=12,
     ["app.PlayerKey.PAD.WEAPON_OFF"]=10,
@@ -258,6 +281,7 @@ local enumVals={
 }
 
 sdk={
+    PreHookResult={SKIP_ORIGINAL=1},
     get_managed_singleton=function(n) if n=="app.PlayerManager" then return pmObj end end,
     typeof=function(n) return n end,
     to_managed_object=function(p) return p end,
@@ -569,7 +593,60 @@ tick(1, 0.016)
 nativeCmdState[100]=false
 assert(curBankId==9600 and curMotId==24 and mod.stats.input.native_hits>=1, "Native checkCommand pre-input did not trigger Spiral follow-up")
 
--- 19. Clean shutdown detaches all banks
+-- 19. Smooth CrossFade + Smooth Curve Blending verified
+assert(lastBlendArgs and lastBlendArgs.bf>=4.0 and lastBlendArgs.mode==1 and lastBlendArgs.curve==2, "Expected 6-arg CrossFade+Smooth blend")
+assert(mod.stats.motion_player.blends>=1)
+
+-- 20. Two-Phase Deferred Carrier Commit (no same-tick premature changeMotion before doEnter)
+mod.motion_player.stop("test_reset", false)
+curBankId=20; curMotId=0; curActionShort="cIdle"; motionFrame=0
+deferCarrier=true
+keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false
+assert(curBankId==20 and mod.motion_player.pending~=nil and mod.stats.motion_player.deferred>=1, "Expected deferred carrier commit before doEnter")
+curActionShort="cHoldAttackSuper"
+enterHook.pre({[2]=hunterObj, [3]={_Category=0, _Index=3}})
+assert(curBankId==9600 and curMotId==8 and mod.active_plugin.state.stage=="spiral" and mod.motion_player.pending==nil, "Deferred carrier did not commit on doBaseActionEnter")
+deferCarrier=false
+tick(1, 0.016)
+
+-- 21. ActionRootTransRate Snapshot / Normalize / Exact Restore on completion
+mod.motion_player.stop("test_reset", false)
+mod.boost.state.reserve=300
+curBankId=20; curMotId=0; curActionShort="cIdle"; motionFrame=0
+rootTransRate={x=1.6, y=1.0, z=1.8}
+keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false; tick(1, 0.016)
+assert(math.abs(rootTransRate.x-1.0)<1e-4 and math.abs(rootTransRate.z-1.0)<1e-4, "ActionRootTransRate was not normalized during Spiral")
+motionFrame=273.0; tick(1, 0.016)
+assert(mod.active_plugin.state.stage==nil and math.abs(rootTransRate.x-1.6)<1e-4 and math.abs(rootTransRate.z-1.8)<1e-4, "ActionRootTransRate was not restored on completion")
+assert(mod.stats.motion_player.root_restores>=1)
+
+-- 22. 1-Frame Stale-Frame Guard blocks previous clip high frame after changeMotion
+curBankId=20; curMotId=99; curActionShort="cIdle"; motionFrame=149.0
+staleFrameOnChange=true
+keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false
+assert(curBankId==9600 and mod.active_plugin.state.stage=="spiral", "Stale frame 149 prematurely ended Spiral")
+assert(mod.stats.motion_player.stale_blocked>=1, "Expected stale frame counter > 0")
+staleFrameOnChange=false; motionFrame=1.0; tick(1, 0.016)
+assert(mod.active_plugin.state.stage=="spiral")
+
+-- 23. External Damage Interruption restores ActionRootTransRate & Stowed Weapon Constraint Guard
+mod.motion_player.stop("test_reset", false)
+curBankId=20; curMotId=0; curActionShort="cIdle"; motionFrame=0
+rootTransRate={x=1.6, y=1.0, z=1.8}
+keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false; tick(1, 0.30)
+assert(math.abs(rootTransRate.z-1.0)<1e-4)
+enterHook.pre({[2]=hunterObj, [3]={_Category=3, _Index=5}}) -- damage hit interruption
+assert(mod.active_plugin.state.stage==nil and math.abs(rootTransRate.x-1.6)<1e-4 and math.abs(rootTransRate.z-1.8)<1e-4, "Damage interrupt did not restore root rate")
+
+mod.boost.deactivate(false, "stowed_test")
+mod.boost.state.reserve=300
+weaponDrawn=false; curBankId=20; curMotId=0; curActionShort="cIdle"; motionFrame=0
+keyState[0x47]=true; tick(1, 0.016); keyState[0x47]=false; tick(1, 0.016)
+assert(curBankId==9600 and curMotId==4 and weaponObj.stopInterpCalls>=1, "Expected stowed gesture + forceStopHandToOffInterpolation")
+local wvHook=hooks["app.Weapon::doWeaponVisualTrack"]
+assert(wvHook and wvHook.pre({[2]=weaponObj})==sdk.PreHookResult.SKIP_ORIGINAL and mod.stats.motion_player.weapon_guards>=1, "Weapon visual track guard did not engage")
+
+-- 24. Clean shutdown detaches all banks
 mod.shutdown()
 assert(not mod.alive and bankCount==6)
 '''

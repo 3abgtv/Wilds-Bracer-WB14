@@ -233,9 +233,12 @@ def package_release(tag: str | None = None) -> dict:
 > **Private Test Build / 内测分发包** — 面向《怪物猎人：荒野》正式版（Retail）的 14 武器增幅护腕架构原型，当前实装 **`Wp10` 操虫棍 (Insect Glaive)** 与共有底座（增幅能量/HUD/交互式改键/手柄原生输入流 + 混合预输入引擎）。
 
 ## 本版重点更新 / Highlights (`{tag}`)
-- **混合原生 + L0 预输入引擎**（`core/input.lua`）：结合游戏原生 `CommandController:checkCommand` / `MergedVirtualInput` 与 L0 动作边界序列追踪，支持前摇提前按键缓冲、后 pressed-override（新按回避/普通招式自动覆盖旧缓冲）、受击/切招（`doBaseActionEnter`）自动清缓冲。
-- **螺旋斩派生预输入与防误触锁**：在 `Wp10` 增幅相杀螺旋斩第 48 帧前提前按轻/重攻击或回避可稳定缓存并在窗口开启瞬间自动衔接，且持续按住发动组合键（`G+左+右` / `RB+Y+B`）不会漏触发派生，直到松手再新按。
-- **飞圆斩 / 急袭斩可取消帧门控**：在飞圆斩 / 急袭斩前摇提前按 `Z` / 驱动组合键会进入预输入缓冲，到达可取消帧（`26f` / `24f`）自动派生，不再硬吞起手。
+- **L0 平滑切招与防突然位移引擎**（`core/motion_player.lua`）：
+  - **两阶段载体等待提交**：先 `changeActionRequest` 等待原版载体 `doBaseActionEnter` 真正落位再切换动作，根除同帧抢跑/闪回。
+  - **默认 `CrossFade + Smooth` 融合过渡**：切入与收招均走 6 参数平滑插值，告别 0 帧硬切。
+  - **`ActionRootTransRate` 快照 / 归一化 / 精确还原**：防止原版载体（如急袭斩）的位移倍率叠乘到 EX 根骨骼上导致突然窜步；外部受击中断也会安全恢复。
+  - **1 帧陈旧帧号屏障 + 武器约束守护**：过滤 `changeMotion` 刚执行时的上一招残留帧号，并在收刀增幅期间保护 `app.Weapon` 约束与插值。
+- **混合原生 + L0 预输入引擎**（`core/input.lua`）与 **可取消帧门控**：保留 `v0.9.2` 的 `checkCommand` 原生预输入、按住防漏锁及飞圆斩（`26f`）/ 急袭斩（`24f`）取消帧门控。
 
 ## 分发文件清单 / Release Assets
 
