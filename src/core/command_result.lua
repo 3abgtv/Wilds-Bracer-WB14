@@ -1,13 +1,30 @@
 -- MODULE core/command_result
 do
 local initialize=(function()
--- Native BTable command & cancel hook router. Short-circuits when no active plugin claims the weapon.
+-- Native BTable command & cancel hook router supporting both L0 shared handlers and active L2 weapon plugins.
 return function(mod)
-    local cr={installed=false,calls=0,overrides=0}
+    local cr={installed=false,calls=0,overrides=0,handlers={}}
     mod.command_result=cr
     mod.stats.command_result=cr
 
     local cancelHooked=false
+
+    function cr.add_handler(label,prepare,apply,interested)
+        cr.handlers[#cr.handlers+1]={
+            label=label,
+            prepare=prepare,
+            apply=apply,
+            interested=interested,
+        }
+    end
+
+    local function matches(interested,cmd)
+        if interested==nil then return true end
+        local t=type(interested)
+        if t=="table" then return interested[cmd]==true end
+        if t=="function" then return interested(cmd)==true end
+        return false
+    end
 
     function cr.install()
         if cr.installed then return true end
@@ -26,35 +43,83 @@ return function(mod)
                 st.wb14_cmd=nil
                 if not mod.alive or not mod.cfg.enabled then return end
                 local plugin=mod.active_plugin
-                if not plugin or not plugin.on_command_prepare then return end
+                local hasL0=(#cr.handlers>0)
+                if not hasL0 and not (plugin and plugin.on_command_prepare) then return end
+
                 local work=sdk.to_managed_object(args[2])
                 if not work then return end
                 local okCh,hunter=pcall(function() return work:call("get_Character") end)
                 if not (okCh and mod.input_weapon_is_current(hunter)) then return end
+
                 local cmd=sdk.to_int64(args[4])
                 local opt=sdk.to_int64(args[3])
-                if plugin.interested_commands and not plugin.interested_commands[cmd] then return end
-                cr.calls=cr.calls+1
-                local okP,ticket=pcall(plugin.on_command_prepare,mod,work,hunter,cmd,opt)
-                if okP and ticket then
-                    st.wb14_cmd={plugin=plugin,hunter=hunter,cmd=cmd,opt=opt,ticket=ticket}
-                elseif not okP then
-                    mod.fail("cmd_prepare",ticket)
+
+                local l0={}
+                for _,h in ipairs(cr.handlers) do
+                    if matches(h.interested,cmd) and h.prepare then
+                        local okP,ticket=pcall(h.prepare,mod,work,hunter,cmd,opt)
+                        if okP and ticket~=nil then
+                            l0[#l0+1]={handler=h,ticket=ticket}
+                        elseif not okP then
+                            mod.fail("cmd_l0["..tostring(h.label).."]",ticket)
+                        end
+                    end
+                end
+
+                local pluginTicket=nil
+                if plugin and plugin.on_command_prepare and matches(plugin.interested_commands,cmd) then
+                    local okP,ticket=pcall(plugin.on_command_prepare,mod,work,hunter,cmd,opt)
+                    if okP and ticket~=nil then
+                        pluginTicket=ticket
+                    elseif not okP then
+                        mod.fail("cmd_prepare",ticket)
+                    end
+                end
+
+                if #l0>0 or pluginTicket~=nil then
+                    cr.calls=cr.calls+1
+                    st.wb14_cmd={
+                        l0=l0,
+                        plugin=plugin,
+                        plugin_ticket=pluginTicket,
+                        hunter=hunter,
+                        cmd=cmd,
+                        opt=opt,
+                    }
                 end
             end,function(ret)
                 local st=thread.get_hook_storage()
                 local call=st.wb14_cmd
                 st.wb14_cmd=nil
                 if not call then return ret end
+
+                local orig=mod.hook_bool(ret)
+                local val=orig
+
+                for _,entry in ipairs(call.l0 or {}) do
+                    if entry.handler and entry.handler.apply then
+                        local okA,newVal=pcall(entry.handler.apply,entry.ticket,call.cmd,call.opt,val)
+                        if okA and type(newVal)=="boolean" then
+                            val=newVal
+                        elseif not okA then
+                            mod.fail("cmd_l0_apply["..tostring(entry.handler.label).."]",newVal)
+                        end
+                    end
+                end
+
                 local plugin=call.plugin
-                if plugin~=mod.active_plugin or not plugin.on_command_apply then return ret end
-                local cur=mod.hook_bool(ret)
-                local okA,newVal=pcall(plugin.on_command_apply,mod,call.ticket,call.cmd,call.opt,cur)
-                if okA and type(newVal)=="boolean" and newVal~=cur then
+                if plugin and plugin==mod.active_plugin and call.plugin_ticket~=nil and plugin.on_command_apply then
+                    local okA,newVal=pcall(plugin.on_command_apply,mod,call.plugin_ticket,call.cmd,call.opt,val)
+                    if okA and type(newVal)=="boolean" then
+                        val=newVal
+                    elseif not okA then
+                        mod.fail("cmd_apply",newVal)
+                    end
+                end
+
+                if val~=orig then
                     cr.overrides=cr.overrides+1
-                    return newVal and sdk.to_ptr(1) or sdk.to_ptr(0)
-                elseif not okA then
-                    mod.fail("cmd_apply",newVal)
+                    return val and sdk.to_ptr(1) or sdk.to_ptr(0)
                 end
                 return ret
             end)

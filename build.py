@@ -20,7 +20,7 @@ ASSETS_DIR = WB14_ROOT / "assets"
 DIST_DIR = WB14_ROOT / "dist"
 HUD_DIR = WB14_ROOT.parent / "phase2" / "local" / "ui025000" / "hud"
 
-VERSION = "0.9.4"
+VERSION = "0.9.5"
 
 CORE_MODULES = [
     "core/native.lua",
@@ -30,6 +30,7 @@ CORE_MODULES = [
     "core/player.lua",
     "core/command_result.lua",
     "core/input.lua",
+    "core/dodge_delay.lua",
     "core/motion_player.lua",
     "boost/state.lua",
     "combat/damage.lua",
@@ -84,6 +85,7 @@ def assemble_lua(weapon_keys: list[str], script_tag: str, global_key: str) -> st
         "    cfg={enabled=true,language='zh',boost_hud=true,hud_scale=1.0,hud_x=0,hud_y=0,",
         "        input_buffer=0.35,boost_key=0x47,driver_key=0x5A,reset_key=0x08,",
         "        ui_toggle_key=0x77,ui_key_auto=true,ui_show_hint=true,ui_tab=1,",
+        "        dodge_delay_scope=1,dodge_delay_ms=60,",
         "        enable_driver_chord=true,enable_driver_hotkey=true,",
         "        pad_boost_preset=1,pad_driver_preset=1,weapon_keys={},",
         "        boost_status=true,boost_focus=true,boost_prolonger=true},",

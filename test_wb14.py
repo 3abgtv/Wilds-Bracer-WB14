@@ -278,6 +278,15 @@ local enumVals={
     ["app.PlayerCommand.TYPE.ATTACK_01"]=101,
     ["app.PlayerCommand.TYPE.ATTACK_SP"]=102,
     ["app.PlayerCommand.TYPE.DODGE"]=103,
+    ["app.PlayerCommand.TYPE.DODGE_NEUTRAL"]=104,
+    ["app.PlayerCommand.TYPE.DODGE_FRONT"]=105,
+    ["app.PlayerCommand.TYPE.DODGE_BACK"]=106,
+    ["app.PlayerCommand.TYPE.DODGE_LEFT"]=107,
+    ["app.PlayerCommand.TYPE.DODGE_RIGHT"]=108,
+    ["app.PlayerCommand.TYPE.KEEP_DODGE"]=109,
+    ["app.PlayerCommand.TYPE.DODGE_ATTACK_03"]=110,
+    ["app.PlayerCommand.TYPE.ATTACK_SP_02"]=111,
+    ["app.PlayerCommand.TYPE.ATTACK_00_01"]=112,
 }
 
 local gameMkbBindings={
@@ -769,7 +778,57 @@ assert(mod.ui.window_open==true)
 keyState[0x79]=true; tick(1, 0.016); keyState[0x79]=false; tick(1, 0.016)
 assert(mod.ui.window_open==false, "Rebound F10 did not toggle standalone window closed")
 
--- 27. Clean shutdown closes UI, unregisters instance, and detaches all banks
+-- 27. Beta Space / Dodge Chord Delay Tests (28-31)
+local function evalCmd(cmdId, nativeBool)
+    local cmdHook=hooks["app.PlayerUtil::checkCommandResult"]
+    assert(cmdHook, "checkCommandResult hook missing")
+    local workObj={call=function(_,k) if k=="get_Character" then return hunterObj end end}
+    cmdHook.pre({[2]=workObj, [3]=0, [4]=cmdId})
+    local r=cmdHook.post(nativeBool and 1 or 0)
+    return r==1 or r==true
+end
+
+-- 28. Space -> 30ms late R (ATTACK_SP) upgrades to DODGE_ATTACK_03 / ATTACK_SP_02 and blocks early dodge
+weaponDrawn=true; wpType=10; mod.dodge_delay.clear(); tick(1, 0.016)
+keyState[0x20]=true; tick(1, 0.016)
+assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="delaying", "Expected Space delay window to start")
+assert(evalCmd(103, true)==false and mod.stats.dodge_delay.blocked_early_dodge>=1, "Expected early DODGE suppressed during delay")
+padState[2]=true; tick(1, 0.030) -- 30ms later press ATTACK_SP (< 60ms)
+assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="chord" and mod.dodge_delay.state.partner=="special", "Expected upgrade to special chord")
+assert(evalCmd(103, true)==false and evalCmd(110, false)==true and evalCmd(111, false)==true, "Expected DODGE_ATTACK_03 & ATTACK_SP_02 forced true")
+assert(mod.stats.dodge_delay.chord_upgraded>=1)
+enterHook.pre({[2]=hunterObj, [3]={_Category=2, _Index=1}})
+assert(mod.dodge_delay.state==nil, "Expected chord state cleared on action entry")
+keyState[0x20]=false; padState[2]=false; tick(1, 0.016)
+
+-- 29. Quick Space Tap -> Delay Expires -> Fallback Dodge executes even after release
+keyState[0x20]=true; tick(1, 0.016); keyState[0x20]=false
+tick(1, 0.016) -- 16ms elapsed (< 60ms)
+assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="delaying" and evalCmd(103, true)==false, "Should still delay before 60ms")
+tick(1, 0.045) -- 61ms elapsed (>= 60ms)
+assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="fallback_dodge", "Expected fallback_dodge after 60ms")
+assert(evalCmd(103, false)==true and mod.stats.dodge_delay.fallback_dodges>=1, "Expected fallback DODGE command true")
+enterHook.pre({[2]=hunterObj, [3]={_Category=2, _Index=1}})
+assert(mod.dodge_delay.state==nil and evalCmd(103, false)==false, "Fallback dodge did not clear cleanly on enter")
+
+-- 30. ATTACK_SP already held before Space -> zero delay
+padState[2]=true; tick(1, 0.016)
+keyState[0x20]=true; tick(1, 0.016)
+assert(mod.dodge_delay.state==nil, "Should not delay Space when ATTACK_SP is already held")
+keyState[0x20]=false; padState[2]=false; tick(1, 0.016)
+
+-- 31. Scope Filtering: Wp10 & Wp03 enabled in Scope 1, Wp04 disabled in Scope 1, enabled in Scope 2
+wpType=3; curActionShort="cIdle"; tick(1, 0.016) -- Long Sword (unregistered plugin)
+assert(mod.active_plugin==nil and mod.dodge_delay.is_active_for_weapon()==true, "Expected Space delay active on Wp03")
+keyState[0x20]=true; tick(1, 0.016); keyState[0x20]=false
+assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="delaying" and evalCmd(103, true)==false, "Expected L0 dodge delay active on Wp03 without plugin")
+wpType=4; tick(1, 0.016) -- Hammer
+assert(mod.dodge_delay.is_active_for_weapon()==false and mod.dodge_delay.state==nil, "Hammer should be excluded in Scope 1")
+mod.cfg.dodge_delay_scope=2
+assert(mod.dodge_delay.is_active_for_weapon()==true, "Hammer should be enabled in All Weapons Scope 2")
+mod.cfg.dodge_delay_scope=1; wpType=10; tick(1, 0.016)
+
+-- 32. Clean shutdown closes UI, unregisters instance, and detaches all banks
 mod.ui.open()
 mod.shutdown()
 assert(not mod.alive and not mod.ui.window_open and bankCount==6)

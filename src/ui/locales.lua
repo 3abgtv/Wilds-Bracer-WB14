@@ -67,6 +67,11 @@ return function(mod)
             pad_boost_opts={"L3 + R3 (Beta Default)","LB + L3","Disabled"},
             pad_driver_opts={"RB + Y + B (Beta Default)","L3 + R3 + Y + B","Disabled"},
             key_auto_save="Keybind changes are saved automatically.",
+            dodge_delay_title="Beta Space / Dodge Chord Delay",
+            dodge_delay_scope="Apply Scope",
+            dodge_delay_opts={"Insect Glaive & Long Sword (Beta Default)","All Weapons","Disabled"},
+            dodge_delay_ms="Delay Window (ms)",
+            dodge_delay_help="Delays immediate Space dodge briefly so slightly late R/Attack presses trigger Vault / Sheathe / Chord moves cleanly.",
         },
         zh={
             title="增幅护腕全武器平台 (WB14)",
@@ -131,6 +136,11 @@ return function(mod)
             pad_boost_opts={"L3 + R3 (Beta 默认)","LB + L3","禁用"},
             pad_driver_opts={"RB + Y + B (Beta 默认)","L3 + R3 + Y + B","禁用"},
             key_auto_save="按键设置修改后会自动保存。",
+            dodge_delay_title="Beta 空格延迟判定（防组合招按晚误翻滚）",
+            dodge_delay_scope="生效武器范围",
+            dodge_delay_opts={"操虫棍 & 太刀 (Beta 默认)","全部武器","禁用"},
+            dodge_delay_ms="延迟判定窗口 (毫秒)",
+            dodge_delay_help="单按空格先延迟判定数毫秒：期间按出 R/攻击则直接出撑杆跳/特纳/派生，超时无后续再按当时环境执行翻滚。",
         },
     }
 end

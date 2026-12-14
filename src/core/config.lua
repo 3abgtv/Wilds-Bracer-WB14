@@ -18,6 +18,8 @@ return function(mod)
         ui_key_auto=true,
         ui_show_hint=true,
         ui_tab=1,
+        dodge_delay_scope=1,
+        dodge_delay_ms=60,
         enable_driver_chord=true,
         enable_driver_hotkey=true,
         pad_boost_preset=1,
@@ -97,6 +99,8 @@ return function(mod)
         clamp_cfg("pad_boost_preset",1,3)
         clamp_cfg("pad_driver_preset",1,3)
         clamp_cfg("ui_tab",1,5)
+        clamp_cfg("dodge_delay_scope",1,3)
+        clamp_cfg("dodge_delay_ms",20,150)
         if mod.cfg.language~="zh" and mod.cfg.language~="en" then
             mod.cfg.language=defaults.language
         end

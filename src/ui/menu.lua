@@ -118,6 +118,9 @@ return function(mod)
             if mod.hotkey and mod.hotkey.draw and mod.hotkey.draw(t) then
                 dirty=true
             end
+            if mod.dodge_delay and mod.dodge_delay.draw and mod.dodge_delay.draw(t) then
+                dirty=true
+            end
         elseif ui.tab==3 then
             local plugin=mod.active_plugin
             if plugin then
@@ -158,6 +161,8 @@ return function(mod)
             imgui.text(string.format("Pre-input: Q %d / C %d / X %d / Native %d",is.queued or 0,is.consumed or 0,is.cancelled or 0,is.native_hits or 0))
             local ms=(mod.stats and mod.stats.motion_player) or {}
             imgui.text(string.format("Motion: plays %d / blends %d / rootRestores %d / staleBlocked %d",ms.plays or 0,ms.blends or 0,ms.root_restores or 0,ms.stale_blocked or 0))
+            local ds=(mod.stats and mod.stats.dodge_delay) or {}
+            imgui.text(string.format("DodgeDelay: start %d / chord %d / fallback %d / blocked %d",ds.started or 0,ds.chord_upgraded or 0,ds.fallback_dodges or 0,ds.blocked_early_dodge or 0))
             local info=mod.hotkey and mod.hotkey.auto_detect_info
             if info then
                 imgui.text(string.format("UI Key Auto: %s | scannedGame=%s (%d keys)",

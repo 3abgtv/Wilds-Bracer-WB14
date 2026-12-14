@@ -11,6 +11,7 @@ return function(mod)
 
     local okCore=run("command_result",mod.command_result.install)
         and run("input.install",mod.input.install)
+        and run("dodge_delay.install",mod.dodge_delay.install)
         and run("motion_player.install",mod.motion_player.install)
         and run("boost",mod.boost.install)
         and run("damage",mod.damage.install)
@@ -29,6 +30,7 @@ return function(mod)
         local now=os.clock()
         run("sync_player",mod.sync_player)
         run("input",mod.input.update)
+        run("dodge_delay.step",mod.dodge_delay.step,now)
         run("motion_player.step",mod.motion_player.step)
         run("boost.step",mod.boost.step,now)
         if mod.cfg.enabled and mod.active_plugin and mod.active_plugin.on_tick then
@@ -57,6 +59,7 @@ return function(mod)
         if mod.motion_player then mod.motion_player.stop("shutdown",false) end
         if mod.motion_banks then mod.motion_banks.detach_all() end
         if mod.hotkey then mod.hotkey.cancel() end
+        if mod.dodge_delay then mod.dodge_delay.clear() end
         if mod.input then mod.input.clear() end
         mod.alive=false
         mod.save_status()
