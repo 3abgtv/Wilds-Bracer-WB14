@@ -1,5 +1,6 @@
 dist/
 assets/
+src/weapons/engines/
 __pycache__/
 *.pyc
 *.zip

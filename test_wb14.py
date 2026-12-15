@@ -15,8 +15,9 @@ if str(WB14_ROOT / "tools") not in sys.path:
 if str(PHASE2_ALL_WP) not in sys.path:
     sys.path.insert(0, str(PHASE2_ALL_WP))
 
-from build import DIST_DIR, VERSION, WEAPON_REGISTRY, assemble_lua, build_target
+from build import DIST_DIR, ENGINES_DIR, VERSION, WEAPON_REGISTRY, assemble_lua, build_target
 from build_motbank import parse_motbank_v4, stage_wp10
+from build_motlist_clip import validate_motlist_992_clips
 from test_all_weapons import _run_lua
 from lupa.lua54 import LuaRuntime
 
@@ -56,6 +57,8 @@ local wpType=10
 local weaponDrawn=true
 local curActionShort="cIdle"
 local curActionCat, curActionIdx=0, 0
+local inTentFlag=nil
+local disableDefaultMergedMkb=false
 local motionFrame=0.0
 local motionSpeed=1.0
 local curBankId, curMotId=20, 0
@@ -181,12 +184,13 @@ function hunterObj:call(k,a,b,c)
     if k=="get_Weapon" then weaponObj._WpType=wpType; return weaponObj end
     if k=="get_BaseActionController" then return ctrlObj end
     if k=="get_IsWeaponOn" then return weaponDrawn end
+    if k=="get_IsInAllTent" then return inTentFlag end
     if k=="get_HunterSkill" then return skillObj end
     if k=="set_ActionMotionSpeed" then motionSpeed=a end
     if k=="get_ActionRootTransRate" then return {x=rootTransRate.x,y=rootTransRate.y,z=rootTransRate.z} end
     if k=="set_ActionRootTransRate(via.vec3)" then rootTransRate={x=a.x,y=a.y,z=a.z}; return true end
     if k=="setBaseActionToIdle" then curBankId=20; curMotId=0; curActionShort="cIdle" end
-    if k=="changeActionRequest" then
+    if k:match("^changeActionRequest") then
         actionCtrlRequests=actionCtrlRequests+1
         if not deferCarrier then
             local nm=actionNames[(b and b._Index or 0)+1]
@@ -210,7 +214,21 @@ local function makeVirtualInput(stateTbl)
         end,
     }
 end
-local mergedVInput=makeVirtualInput(mergedState)
+local mkbBridge={[0]=0x01,[1]=0x02,[7]=0x20}
+local mergedVInput={
+    get_field=function(_,k) if k=="_SealAll" then return false end end,
+    call=function(_,k,idx)
+        if k=="getKey" then
+            return {call=function(__,m)
+                if m=="get_On" then
+                    if mergedState[idx]==true then return true end
+                    if not disableDefaultMergedMkb and mkbBridge[idx] and keyState[mkbBridge[idx]]==true then return true end
+                    return false
+                end
+            end}
+        end
+    end,
+}
 local padVInput=makeVirtualInput(padState)
 local cmdCtrlObj={call=function(_,k,arg)
     if k=="get_MergedVirtualInput" then return mergedVInput end
@@ -246,7 +264,7 @@ local mockMethods={
     ["app.cPlayerCommandController"]={makeMethod("app.cPlayerCommandController","checkCancelMotion",1)},
     ["app.HunterCharacter"]={
         makeMethod("app.HunterCharacter","enterTent(app.mcHunterTentAction.TENT_TYPE)",1),
-        makeMethod("app.HunterCharacter","exitTent",0),
+        makeMethod("app.HunterCharacter","exitTent()",0),
         makeMethod("app.HunterCharacter","doBaseActionEnter(ace.ACTION_ID)",1),
         makeMethod("app.HunterCharacter","makeActualAttackParam(app.HitInfo, System.Boolean)",2),
         makeMethod("app.HunterCharacter","evHit_AttackPostProcess(app.HitInfo)",1),
@@ -261,6 +279,7 @@ local mockMethods={
 }
 
 local enumVals={
+    ["app.AppActionDef.LAYER.BASE"]=0,
     ["app.HunterDef.PARRY_STATE.SUCCESS"]=1,
     ["app.HunterDef.PARRY_STATE.HIT"]=2,
     ["via.motion.InterpolationMode.CrossFade"]=1,
@@ -420,7 +439,7 @@ sdk={
     get_native_field=function(o,td,k) return o and o[k] end,
 }
 
-ValueType={new=function(td) return {_Category=0,_Index=0} end}
+ValueType={new=function(td) return {_Category=0,_Index=0,set_field=function(s,k,v) s[k]=v end} end}
 
 reframework={
     is_drawing_ui=function() return menuOpen end,
@@ -437,11 +456,13 @@ re={
 
 d2d={
     register=function(i,p) d2dInitCb=i; d2dPaintCb=p end,
-    Image={new=function(name) d2dImages=d2dImages+1; return {name=name} end},
+    Image={new=function(name) d2dImages=d2dImages+1; return {name=name,size=function() return 64,64 end} end},
     Font={new=function() return {} end},
     surface_size=function() return 1920,1080 end,
     image=function() d2dCalls=d2dCalls+1 end,
     text=function(_,s) d2dTexts[#d2dTexts+1]=s end,
+    fill_rounded_rect=function() end,
+    rounded_rect=function() end,
 }
 
 local winBeginCount, winEndCount = 0, 0
@@ -483,11 +504,16 @@ assert(mod.startup.phase=="ready" and mod.alive and mod.stats.ready, "bootstrap 
 assert(mod.active_plugin and mod.active_plugin.wp_type==10 and mod.active_plugin.ready, "Wp10 not active")
 assert(bankCount==7 and dynamicBanks[6].holder.path=="wb_boost/wp10/wb10_ex.motbank", "Wp10 bank not attached")
 
--- 2. D2D HUD initializes 75 sprites & paints Wp10 badge
+-- 2. D2D HUD initializes 652 WB14_HUD sprites at 0.85 default scale & paints cleanly
+assert(mod.cfg.hud_scale==0.85 and mod.cfg.hud_x==0.5 and mod.cfg.hud_y==0.875, "Expected default scale 0.85 & normalized 0.5/0.875")
 d2dInitCb()
-assert(d2dImages==75, "expected 75 D2D images, got "..tostring(d2dImages))
+for _=1,60 do
+    if mod.hud.ready then break end
+    d2dPaintCb()
+end
+assert(mod.hud.ready and mod.hud.images_loaded==652, "expected 652 D2D images, got "..tostring(mod.hud.images_loaded))
 d2dPaintCb()
-assert(d2dCalls==5, "expected 5 D2D image draws, got "..tostring(d2dCalls))
+assert(d2dCalls>=8, "expected D2D image draws, got "..tostring(d2dCalls))
 
 -- 3. Neutral Boost (G) activates Boost + plays wpEX10_00_000 (slot 0)
 keyState[0x47]=true; tick(1, 0.016); keyState[0x47]=false; tick(1, 0.016)
@@ -523,7 +549,7 @@ function hitObj:set_field(k,v) self[k]=v end
 local dmgHook=hooks["app.HunterCharacter::makeActualAttackParam"]
 dmgHook.pre({[2]=hunterObj,[3]=hitObj})
 assert(hitObj["<AttackData>k__BackingField"]~=baseAtk, "expected cloned attack param")
-assert(hitObj["<AttackData>k__BackingField"]._Attack==135, "expected 1.35x Spiral MV -> 135, got "..tostring(hitObj["<AttackData>k__BackingField"]._Attack))
+assert(hitObj["<AttackData>k__BackingField"]._Attack==67, "expected 0.674x Spiral MV -> 67, got "..tostring(hitObj["<AttackData>k__BackingField"]._Attack))
 assert(baseAtk._Attack==100, "base AttackData must NOT be mutated!")
 
 -- Chain LMB at frame >= 48 into Kinsect Slash Combo (ID 24) -> triggers multi-extract
@@ -538,9 +564,9 @@ assert(math.abs(motionSpeed-1.20)<0.001, "Expected 1.20x aerial speed with 3-Ext
 curActionShort="cIdle"; tick(1, 0.016)
 assert(math.abs(motionSpeed-1.0)<0.001, "Expected motionSpeed restored to 1.0")
 
--- 7. Hot-swap to Wp03 cleanly detaches Wp10 Bank 9600 and short-circuits, then swap back reattaches
-wpType=3; curActionShort="cIdle"; tick(1, 0.016)
-assert(mod.active_plugin==nil, "expected nil plugin for unregistered Wp03")
+-- 7. Hot-swap to unregistered Wp04 cleanly detaches Wp10 Bank 9600 and short-circuits, then swap back reattaches
+wpType=4; curActionShort="cIdle"; tick(1, 0.016)
+assert(mod.active_plugin==nil, "expected nil plugin for unregistered Wp04")
 assert(bankCount==6, "expected Wp10 Bank detached cleanly on weapon swap, got "..tostring(bankCount))
 wpType=10; tick(1, 0.016)
 assert(mod.active_plugin and mod.active_plugin.wp_type==10 and bankCount==7, "expected Wp10 reattached on swap back")
@@ -735,12 +761,16 @@ assert(curBankId==9600 and curMotId==4 and weaponObj.stopInterpCalls>=1, "Expect
 local wvHook=hooks["app.Weapon::doWeaponVisualTrack"]
 assert(wvHook and wvHook.pre({[2]=weaponObj})==sdk.PreHookResult.SKIP_ORIGINAL and mod.stats.motion_player.weapon_guards>=1, "Weapon visual track guard did not engage")
 
--- 24. Automatic Unused-Key Detection against GameInputManager & WB14 slots
+-- 24. Automatic Unused-Key Detection excludes F1-F8 ShortcutBar & GameInputManager & WB14 slots
 assert(mod.hotkey.auto_detect_info and mod.hotkey.auto_detect_info.scanned_game==true, "Expected boot scan of GameInputManager")
-mod.cfg.reset_key=0x75 -- occupy F6 with WB14 slot (while F8 & F7 are occupied by GameInputManager)
+assert(mod.hotkey.is_used(0x70,"ui_toggle_key")==true and mod.hotkey.is_used(0x77,"ui_toggle_key")==true, "Expected F1-F8 reserved for ShortcutBar")
+mod.cfg.reset_key=0x78 -- occupy F9 temporarily
 local picked,info=mod.hotkey.auto_detect_ui_key(true)
-assert(picked==0x78 and mod.cfg.ui_toggle_key==0x78, "Expected auto-detect to skip game F8/F7 & WB14 F6 -> F9 (0x78), got "..tostring(picked))
+assert(picked==0x79 and mod.cfg.ui_toggle_key==0x79, "Expected auto-detect to skip F1-F8 & F9 -> F10 (0x79), got "..tostring(picked))
 assert(info.scanned_game and info.game_keys_count==2)
+mod.cfg.reset_key=0x08
+picked,info=mod.hotkey.auto_detect_ui_key(true)
+assert(picked==0x78 and mod.cfg.ui_toggle_key==0x78, "Expected F9 (0x78) once free, got "..tostring(picked))
 
 -- 25. Standalone Tabbed ImGui Settings Window Open/Render/Combat-Suspend/Esc-Close
 mod.boost.deactivate(false, "ui_test")
@@ -818,15 +848,100 @@ assert(mod.dodge_delay.state==nil, "Should not delay Space when ATTACK_SP is alr
 keyState[0x20]=false; padState[2]=false; tick(1, 0.016)
 
 -- 31. Scope Filtering: Wp10 & Wp03 enabled in Scope 1, Wp04 disabled in Scope 1, enabled in Scope 2
-wpType=3; curActionShort="cIdle"; tick(1, 0.016) -- Long Sword (unregistered plugin)
-assert(mod.active_plugin==nil and mod.dodge_delay.is_active_for_weapon()==true, "Expected Space delay active on Wp03")
+wpType=3; curActionShort="cIdle"; tick(1, 0.016) -- Long Sword
+assert(mod.dodge_delay.is_active_for_weapon()==true, "Expected Space delay active on Wp03")
 keyState[0x20]=true; tick(1, 0.016); keyState[0x20]=false
-assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="delaying" and evalCmd(103, true)==false, "Expected L0 dodge delay active on Wp03 without plugin")
+assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="delaying" and evalCmd(103, true)==false, "Expected L0 dodge delay active on Wp03")
 wpType=4; tick(1, 0.016) -- Hammer
 assert(mod.dodge_delay.is_active_for_weapon()==false and mod.dodge_delay.state==nil, "Hammer should be excluded in Scope 1")
 mod.cfg.dodge_delay_scope=2
 assert(mod.dodge_delay.is_active_for_weapon()==true, "Hammer should be enabled in All Weapons Scope 2")
 mod.cfg.dodge_delay_scope=1; wpType=10; tick(1, 0.016)
+
+-- 33. Tent timer freeze fix: enterTent + exitTent() & live get_IsInAllTent() unfreezing
+mod.boost.deactivate(false, "tent_test")
+mod.boost.state.reserve=300
+assert(mod.boost.activate("tent_test", false))
+local remBefore=mod.boost.state.remaining
+local enterTentHook=hooks["app.HunterCharacter::enterTent"]
+local exitTentHook=hooks["app.HunterCharacter::exitTent"]
+assert(enterTentHook and exitTentHook, "Expected enterTent and exitTent() hooks")
+enterTentHook.pre({[2]=hunterObj})
+assert(mod.boost.in_tent==true)
+inTentFlag=false -- live native flag overrides stale in_tent immediately!
+tick(1, 0.10)
+assert(mod.boost.in_tent==false and mod.boost.state.remaining<remBefore, "Boost countdown stayed frozen after leaving tent!")
+inTentFlag=nil; mod.boost.deactivate(false, "tent_done")
+
+-- 34. MotionPlayer 2-tick grace protects committed EX clip against frame-0 carrier overwrite
+mod.boost.state.reserve=300
+curBankId=20; curMotId=0; curActionShort="cIdle"; motionFrame=0
+keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false
+assert(curBankId==9600 and curMotId==8)
+curBankId=20; curMotId=1 -- simulate carrier overwriting frame 0
+updateCb(); frameCb()
+assert(curBankId==9600 and curMotId==8 and mod.active_plugin.state.stage=="spiral", "2-tick grace failed to recover from frame-0 bank overwrite")
+
+-- 35. CSV-Calibrated Wp10 MV & L0 grant_counter + semantic-only input guard
+local tAtk={_Attack=100,_PartsRate=1.0,_TearRate=1.0,_Stun=0.0,addr=9911,get_field=function(s,k) return s[k] end,set_field=function(s,k,v) s[k]=v end}
+local tHit={addr=9912,["<AttackData>k__BackingField"]=tAtk,["<DamageAttackData>k__BackingField"]=tAtk,get_field=function(s,k) return s[k] end,set_field=function(s,k,v) s[k]=v end}
+mod.active_plugin.state.stage=nil; curActionShort="cBatonSpinSlashSuper"
+dmgHook.pre({[2]=hunterObj,[3]=tHit})
+assert(tHit["<AttackData>k__BackingField"]._Attack==169, "Expected 1.686x Tornado Slash MV -> 169, got "..tostring(tHit["<AttackData>k__BackingField"]._Attack))
+assert(mod.boost.grant_counter("iai", 50, 0.25) and mod.stats.boost.counter_rewards>=1)
+disableDefaultMergedMkb=true
+keyState[0x20]=true; tick(1, 0.016)
+assert(mod.input.down.dodge==false, "Raw Space should NOT fire dodge when merged!=nil and merged.DODGE is false")
+keyState[0x20]=false; disableDefaultMergedMkb=false; tick(1, 0.016)
+
+do
+    local b=mod.boost.state
+    b.phase="active"; b.remaining=3
+    mod.boost.record_wound_break();mod.boost.grant_counter("test",1,1)
+    assert(b.remaining==3)
+    if mod.weapons[3] and mod.weapons[9] then
+        local prev=mod.cfg.weapon_keys
+        mod.cfg.weapon_keys={wp03={driver_key=71},wp09={driver_key=72}}
+        wpType=3;tick(2,0.016);assert(mod.active_plugin==mod.weapons[3])
+        wpType=9;tick(2,0.016);assert(mod.active_plugin==mod.weapons[9])
+        assert(mod.weapons[3].engine.cfg.driver_key==71 and mod.weapons[9].engine.cfg.driver_key==72)
+        mod.cfg.enabled=false;tick(1,0.016)
+        assert(not mod.weapons[3].engine.cfg.enabled and not mod.weapons[9].engine.cfg.enabled)
+        mod.cfg.enabled=true;mod.cfg.weapon_keys=prev
+        wpType=10;tick(2,0.016);assert(mod.boost.hosted_view==nil)
+    end
+end
+-- 36. Retail Wp10 Carrier Fallback (no getActionNum) + Hit Callback & Calibrated Spiral MV
+mod.active_plugin.action_map={}
+local origGetActionNum=ctrlObj.call
+function ctrlObj:call(k,a,b)
+    if k=="getActionNum" or k=="getAction" then return nil end
+    return origGetActionNum(self,k,a,b)
+end
+-- Re-scan via fallback path (trigger_spiral triggers scan when action_map is empty)
+mod.boost.deactivate(false, "carrier_test")
+mod.boost.state.reserve=300
+deferCarrier=true
+curBankId=20; curMotId=0; curActionShort="cIdle"; motionFrame=0
+local reqsBefore=mod.stats.motion_player.carrier_requests or 0
+assert(mod.active_plugin.trigger_spiral()==true)
+assert(mod.active_plugin.action_map.cHoldAttackSuper and mod.active_plugin.action_map.cHoldAttackSuper.cat==2 and mod.active_plugin.action_map.cHoldAttackSuper.idx==22, "Missing Retail cHoldAttackSuper fallback")
+assert(mod.active_plugin.action_map.cBatonSSlashSuper and mod.active_plugin.action_map.cBatonSSlashSuper.cat==2 and mod.active_plugin.action_map.cBatonSSlashSuper.idx==10, "Missing Retail cBatonSSlashSuper fallback")
+assert(mod.motion_player.pending and mod.motion_player.pending.target_cat==2 and mod.motion_player.pending.target_idx==22)
+assert((mod.stats.motion_player.carrier_requests or 0)==reqsBefore+1)
+curActionShort="cHoldAttackSuper"
+enterHook.pre({[2]=hunterObj, [3]={_Category=2, _Index=22}})
+assert(curBankId==9600 and curMotId==8 and mod.active_plugin.state.stage=="spiral")
+local tAtkS={_Attack=100,_PartsRate=1.0,_TearRate=1.0,_Stun=0.0,addr=9915,get_field=function(s,k) return s[k] end,set_field=function(s,k,v) s[k]=v end}
+local tHitS={addr=9916,["<AttackData>k__BackingField"]=tAtkS,["<DamageAttackData>k__BackingField"]=tAtkS,get_field=function(s,k) return s[k] end,set_field=function(s,k,v) s[k]=v end}
+dmgHook.pre({[2]=hunterObj,[3]=tHitS})
+assert(tHitS["<AttackData>k__BackingField"]._Attack==67, "Expected 0.674x Spiral MV -> 67, got "..tostring(tHitS["<AttackData>k__BackingField"]._Attack))
+local postHook=hooks["app.HunterCharacter::evHit_AttackPostProcess"]
+assert(postHook, "evHit_AttackPostProcess hook missing")
+postHook.pre({[2]=hunterObj,[3]=tHitS})
+assert((mod.active_plugin.stats.spiral_hits or 0)>=1, "Expected spiral_hits incremented")
+deferCarrier=false
+ctrlObj.call=origGetActionNum
 
 -- 32. Clean shutdown closes UI, unregisters instance, and detaches all banks
 mod.ui.open()
@@ -836,16 +951,207 @@ assert(_G.WildsBracer_Instances==nil or _G.WildsBracer_Instances[mod.GLOBAL_KEY]
 '''
 
 
+HOSTED_ENGINE_STUB = r'''
+package = package or { loaded = {} }
+package.loaded["wb14.wp03_engine"] = {
+    DEV = { boost_capacity=300 },
+    cfg = { enabled=true, language="zh", boost_hud=true, boost_scale=0.85, boost_x=0.5, boost_y=0.875, boost_key=0x47, driver_key=0x5A },
+    boost = {
+        state = { phase="inactive", reserve=120, remaining=0, duration=25, serial=0 },
+        pay = function(t, r)
+            local s=package.loaded["wb14.wp03_engine"].boost.state
+            s.phase="active"; s.reserve=math.max(0,s.reserve-100); s.remaining=25; s.serial=s.serial+1; return true
+        end,
+        deactivate = function()
+            local s=package.loaded["wb14.wp03_engine"].boost.state
+            s.phase="inactive"; s.remaining=0; return true
+        end,
+    },
+    draw_menu = function() end,
+    wb14_sync = function(host) return host.weapon_host.apply(package.loaded["wb14.wp03_engine"],"wp03") end,
+    shutdown = function() end,
+}
+package.loaded["wb14.wp09_engine"] = {
+    DEV = { boost_capacity=300 },
+    cfg = { enabled=true, language="zh", boost_hud=true, boost_scale=0.85, boost_x=0.5, boost_y=0.875, boost_key=0x47, driver_key=0x5A },
+    boost = {
+        state = { phase="inactive", reserve=120, remaining=0, duration=25, serial=0 },
+        pay = function(t, r)
+            local s=package.loaded["wb14.wp09_engine"].boost.state
+            s.phase="active"; s.reserve=math.max(0,s.reserve-100); s.remaining=25; s.serial=s.serial+1; return true
+        end,
+        deactivate = function()
+            local s=package.loaded["wb14.wp09_engine"].boost.state
+            s.phase="inactive"; s.remaining=0; return true
+        end,
+    },
+    draw_menu = function() end,
+    wb14_sync = function(host) return host.weapon_host.apply(package.loaded["wb14.wp09_engine"],"wp09") end,
+    shutdown = function() end,
+}
+'''
+
+HOSTED_TAIL = r'''
+assert(mod.startup.phase=="ready" and mod.alive and mod.stats.ready, "hosted bootstrap failed")
+assert(mod.active_plugin and mod.active_plugin.hosted==true, "Expected active hosted plugin")
+assert(mod.active_plugin.engine ~= nil, "Expected hosted engine loaded")
+assert(mod.hud.visible()==false, "WB14 L0 HUD must stay hidden when hosted weapon owns HUD")
+assert(mod.cfg.hud_scale==0.85 and mod.cfg.hud_y==0.875, "Expected 0.85 scale & 0.875 y on WB14")
+assert(mod.active_plugin.fill_boost and mod.active_plugin.fill_boost()==true)
+assert(mod.active_plugin.engine.boost.state.reserve==300 and mod.boost.hosted_view.reserve==300, "Hosted fill_boost did not refill engine reserve to 300")
+assert(mod.active_plugin.toggle_boost and mod.active_plugin.toggle_boost()==true)
+assert(mod.active_plugin.engine.boost.state.phase=="active", "Hosted toggle_boost did not activate engine")
+assert(mod.active_plugin.toggle_boost()==true and mod.active_plugin.engine.boost.state.phase=="inactive", "Hosted toggle_boost did not deactivate engine")
+local p=mod.active_plugin
+local e=p.engine
+local b=e.boost
+local host=mod.weapon_host
+mod.cfg.enabled=false;mod.tick();assert(not e.cfg.enabled and not p.toggle_boost())
+mod.cfg.enabled=true;mod.tick();assert(e.cfg.enabled)
+local r=mod.rules
+assert(r.cost("wp03","double")==50 and r.required(50,.8,false)==40 and r.required(50,1,true)==0)
+local ticket={cost=50}
+local stamina={call=function(self,name,n) assert(n==50);self.n=(self.n or 0)+1 end}
+assert(r.pay_trigger(ticket,stamina) and not r.pay_trigger(ticket,stamina) and stamina.n==1)
+local d=r.demo.wp03
+assert(d.bonus==1 and d.double*2==40)
+assert(r.physical(21*d.rapid+2*d.dash+d.finish[5],d.bonus)==682)
+assert(d.iai.blade[17]+d.iai.delayed[55]==77 and d.iai.blade[39]+d.iai.delayed[86]==130)
+assert(r.ls_contact("release","release","whirl")==42 and r.ls_contact("release","release","focus")==140)
+assert(r.ls_contact("followup","follow_finish")==40 and r.ls_contact("followup","follow_second")==45)
+assert(r.ls_contact("followup","follow_run")==nil)
+local gauge=mod.presentation.gauge
+local gs={reserve=250,phase="active",remaining=10}
+local gv=gauge({},gs,100,25)
+assert(gv.reserve==2.5 and gv.time==.4 and gv.active)
+gs.remaining=5;gauge(gv,gs,100,25);assert(gv.time==.2)
+gs.phase="ending";gauge(gv,gs,100,25);assert(gv.ending and gv.time==0)
+local view=mod.presentation.view
+assert(view("wp03","cuts")[5]==1 and view("wp03","cross")[3]==10 and view("wp03","launch")[5]==.5)
+assert(view("wp03","other",123)==123 and view("wp09","cross",321)==321)
+local v=mod.vfx_sfx
+local list={call=function(_,_,i)if i==0 then error("not a managed object") end return i end}
+assert(not v.matches_bank(list,0,function()return true end))
+assert(v.matches_bank(list,1,function(b,k)return b==k end,1))
+assert(not pcall(v.matches_bank,list,1,function()error("different")end))
+assert(r.physical(78,1,139,78)==139)
+local pay=b.pay
+b.pay=function()return false end
+assert(not mod.boost.activate("menu"))
+b.pay=pay;b.state.reserve=200
+local res=mod.boost.state.reserve
+assert(mod.boost.activate("menu") and mod.boost.is_active())
+mod.boost.step(now+0.1);mod.boost.add_reserve(99)
+assert(mod.boost.state.reserve==res and b.state.reserve==100 and b.state.remaining==25)
+assert(mod.boost.deactivate())
+e.draw_menu=function() e.cfg.boost_x=0.45 end;p.draw_menu();assert(mod.cfg.hud_x==0.45)
+local function chord(t)
+    return e.wb14_pad(t,function(d,i) return d[i] end,28,12,10,11,0,1)
+end
+local n,d=chord({[28]=true,[12]=true})
+assert(n and not d)
+mod.cfg.pad_boost_preset=2;mod.cfg.pad_driver_preset=2
+n,d=chord({[28]=true,[mod.input.pad_indices.lb]=true,[10]=true,[0]=true,[1]=true})
+assert(n and not d)
+mod.cfg.pad_boost_preset=3;mod.cfg.pad_driver_preset=3
+n,d=chord({[28]=true,[12]=true,[10]=true,[0]=true,[1]=true})
+assert(not n and not d)
+local g=mod.d2d_guard
+local owner={}
+local client={alive=true,stats={d2d={reentries=0,failures=0}}}
+g.run(owner,function()g.run({},function()end,nil,client);error("controlled")end,function()end,client)
+assert(owner.d2d_failed and client.stats.d2d.reentries==1 and not g.busy and g.run({},function()end))
+local calls=0;e.shutdown=function() calls=calls+1 end
+mod.ui.open()
+for tabIdx=1,5 do mod.ui.tab=tabIdx; mod.draw_standalone_ui() end
+assert(winBeginCount==winEndCount and winBeginCount>=5)
+mod.shutdown();host.shutdown_all();assert(calls==1)
+assert(not mod.alive)
+'''
+
+
+def verify_real_hosted_engines_lua54() -> None:
+    """Verify actual ported wp03_engine.lua & wp09_engine.lua load under _G.WB14_HOST in Lua 5.4."""
+    for eng_name, init_wp, label in [
+        ("wp03_engine", 3, "Wp03 LongSword v2.0.9 hosted"),
+        ("wp09_engine", 9, "Wp09 ChargeBlade v2.0.6 hosted"),
+    ]:
+        src = (ENGINES_DIR / f"{eng_name}.lua").read_text(encoding="utf-8")
+        assert 'boost_scale=0.85' in src, f"{eng_name} missing 0.85 scale"
+        assert 'WB14_HUD/' in src, f"{eng_name} missing WB14_HUD prefix"
+        if eng_name == "wp03_engine":
+            for marker in ("quick_sheathe_rate", "qs_rate", "observed_qs_rate", "sustain_grace=.40"):
+                assert marker in src, f"wp03_engine missing fix marker: {marker}"
+            assert "linear=true" not in src, "wp03_engine should preserve original sheathe_timing curve"
+            assert "{name='getSkillWpOffIaiMotionSpeedRate',np=1}" not in src, "wp03_engine still calls np=1"
+        # Syntax-compile & verify chunk under Lua 5.4
+        rt = LuaRuntime()
+        fn = rt.eval(f"function() return load([==[{src.replace(']==]', '] = = ]')}]==], '{eng_name}') end")
+        # Direct load check on file contents
+        chunk_ok, load_err = rt.eval("function(code, name) local f, e = load(code, name); return f ~= nil, e end")(src, eng_name)
+        assert chunk_ok, f"Lua 5.4 syntax load failed for {eng_name}: {load_err}"
+        print(f"PASS {label}: Lua 5.4 syntax & patch anchors OK ({len(src)} chars)")
+
+
 def main():
     stage_wp10()
     res = build_target(None, True, True)
+    verify_real_hosted_engines_lua54()
     targets = list(sorted(WEAPON_REGISTRY.keys())) + ["all"]
 
     for key in targets:
         weapons = list(sorted(WEAPON_REGISTRY.keys())) if key == "all" else [key]
         src = assemble_lua(weapons, key, f"WildsBracer_Test_{key}")
         assert f"VERSION='{VERSION}'" in src
-        chunk = MOCK_HEADER + "\nlocal mod=(function()\n" + src + "\nend)()\n" + TESTS
+
+        if key in ("wp03", "wp09"):
+            engine=(Path("src/weapons/engines")/(key+"_engine.lua")).read_text("utf8")
+            if key=="wp03":
+                assert "无双连斩／疾走居合" in engine and "转入疾走居合。" in engine
+                assert "1.15*1.30" not in engine and "ratio*1.495" not in engine
+                assert "beta_damage=true" in engine and "local instant_mv=mod.wb14.rules.demo.wp03.iai" in engine
+                assert "mod.wb14.rules.ls_contact(s.phase,s.stage,s.input_route)" in engine
+                assert "no additional release burst" in engine and "DEMO retains native finishers" in engine
+                assert "local cost=mod.wb14.rules.cost('wp03','double')" in engine
+                assert engine.count("mod.wb14.rules.pay_trigger(p,stamina)")==1
+                assert "boost.state.remaining+extension" not in engine
+            assert "mod.wb14.presentation.gauge(v,s,mod.DEV.boost_cost,duration)" in engine
+            actual=""
+            if key=="wp03":
+                start=engine.index("    function w.factor(a)",engine.index("release_mv=mod.wb14.rules.demo.wp03"))
+                actual="""do
+local mod={wb14=mod,typename=function()return 'app.cAttackParamPl' end}
+local s={index=5,phase='release'}
+local w={owns=function()return s end}
+local boost={finite=function(n)return type(n)=='number' end}
+""" +engine[start:engine.index("\n    end",start)+8]+"""
+local a={get_field=function()return 20 end}
+assert(w.factor(a)*20==140)
+s.input_route='whirl';assert(w.factor(a)*20==42)
+s.phase='followup';s.stage='follow_finish';assert(w.factor(a)*20==40)
+s.stage='follow_second';assert(w.factor(a)*20==45)
+s.index=1;assert(w.factor(a)==nil)
+end"""
+            bridge=engine[engine.index("mod.wb14=_G.WB14_HOST"):engine.index("\nend\n",engine.index("function mod.wb14_pad("))+5]
+            reward=engine[engine.index("    function boost.reward("):engine.index("    function rewards.clear()",engine.index("    function boost.reward("))]
+            init_wp = 3 if key == "wp03" else 9
+            chunk = "\n".join([
+                MOCK_HEADER.replace("local wpType=10", f"local wpType={init_wp}"),
+                HOSTED_ENGINE_STUB,
+                "local mod=(function()\n" + src + "\nend)()",
+                "for i=1,16 do now=now+0.12; if preUpdateCb then preUpdateCb() end; if updateCb then updateCb() end; if frameCb then frameCb() end end",
+                "local function bind(mod)\n"+bridge+"\nend;_G.WB14_HOST=mod;bind(mod.active_plugin.engine);_G.WB14_HOST=nil",
+                "do local mod={wb14=mod};local boost={state={remaining=3},add=function(n)return n end}\n"+reward+"\nlocal a,t=boost.reward(25,99);assert(a==25 and t==0 and boost.state.remaining==3) end",
+                actual, HOSTED_TAIL,
+            ])
+        else:
+            chunk = "\n".join([
+                MOCK_HEADER,
+                HOSTED_ENGINE_STUB,
+                "local mod=(function()\n" + src + "\nend)()",
+                TESTS,
+            ])
+
         _run_lua(chunk, f"wb14-{key}-lua51")
         LuaRuntime().execute(chunk)
         print(f"PASS {key}: Lua 5.1 & Lua 5.4 full L0+{weapons}+D2D+UI v{VERSION} test suite OK")
@@ -854,11 +1160,24 @@ def main():
         with zipfile.ZipFile(zpath, "r") as z:
             assert z.testzip() is None
             names = set(z.namelist())
-            assert "natives/stm/wb_boost/wp10/wb10_ex.motbank.4" in names
-            assert "natives/stm/wb_boost/wp10/wb10_ex.motlist.992" in names
-            assert "reframework/images/WB14/cap.png" in names
-            parsed = parse_motbank_v4(z.read("natives/stm/wb_boost/wp10/wb10_ex.motbank.4"))
-            assert parsed["entries"][0]["bank_id"] == 9600
+            assert "reframework/images/WB14_HUD/frame.png" in names
+            assert "reframework/images/WB14_HUD/pip_064.png" in names
+            assert "reframework/fonts/WB14UI-v1.ttf" in names
+            assert "reframework/fonts/WB14UI-OFL.txt" in names
+            if "wp10" in weapons:
+                assert "natives/stm/wb_boost/wp10/wb10_ex.motbank.4" in names
+                assert "natives/stm/wb_boost/wp10/wb10_ex.motlist.992" in names
+                parsed = parse_motbank_v4(z.read("natives/stm/wb_boost/wp10/wb10_ex.motbank.4"))
+                assert parsed["entries"][0]["bank_id"] == 9600
+                clip_stats = validate_motlist_992_clips(z.read("natives/stm/wb_boost/wp10/wb10_ex.motlist.992"))
+                assert clip_stats["total_clips"] == 9, f"Expected 9 CLIPs in wp10 motlist, got {clip_stats}"
+            if "wp03" in weapons:
+                assert "reframework/autorun/wb14/wp03_engine.lua" in names
+                assert "natives/stm/ls_boost/motion/ls_radiance_v45.motlist.992" in names
+            if "wp09" in weapons:
+                assert "reframework/autorun/wb14/wp09_engine.lua" in names
+                assert "reframework/images/WB14_HUD_CB/energy_ready.png" in names
+                assert "natives/stm/cb_boost/motion/cb_fr_hunter_dev07.motlist.992" in names
 
     # Verify trimmed reference mods
     trim_rep = json.loads((DIST_DIR / "trim_report.json").read_text(encoding="utf-8"))
@@ -870,7 +1189,7 @@ def main():
             if mod_key == "long_sword":
                 for n in z.namelist():
                     assert "ls_radiance_v23" not in n and "ls_radiance_v37" not in n and "ls_gesture_v1" not in n
-    print("ALL WB14 BUILDS, TRIMMED REF ZIPS, AND LUA 5.1/5.4 TESTS PASSED!")
+    print(f"ALL WB14 v{VERSION} BUILDS, HOSTED ENGINES, AND LUA 5.1/5.4 TESTS PASSED!")
 
 
 if __name__ == "__main__":

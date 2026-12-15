@@ -4,8 +4,8 @@ local initialize=(function()
 -- Full VK keybind registry, automatic unused-key detection, interactive menu capture, conflict checks, and ImGui controls.
 return function(mod)
     local key={
-        defaults={boost_key=0x47,driver_key=0x5A,reset_key=0x08,ui_toggle_key=0x77},
-        ui_candidates={0x77,0x76,0x75,0x78,0x79,0x74,0x7A,0x24,0x23,0x21,0x22,0xDD,0xDB,0xDC,0x6F,0x6A,0x6D,0x6B,0x4F,0x50},
+        defaults={boost_key=0x47,driver_key=0x5A,reset_key=0x08,ui_toggle_key=0x78},
+        ui_candidates={0x78,0x79,0x7A,0x24,0x23,0x21,0x22,0xDD,0xDB,0xDC,0x6F,0x6A,0x6D,0x6B,0x4F,0x50},
         names={},
         codes={},
         game_map=nil,
@@ -234,6 +234,9 @@ return function(mod)
         if code==0x2D or code==0x1B then
             return true,"System"
         end
+        if code>=0x70 and code<=0x77 then
+            return true,"Game:ShortcutBar (F1-F8)"
+        end
         if key.all_game_map and key.all_game_map[code] then
             return true,"Game:"..tostring(key.all_game_map[code])
         end
@@ -343,6 +346,7 @@ return function(mod)
             if bk==uk then return "ui_toggle_key" end
             if key.game_map and key.game_map[bk] then return key.game_map[bk] end
         elseif slot=="ui_toggle_key" then
+            if uk>=0x70 and uk<=0x77 then return "ShortcutBar (F1-F8)" end
             if uk==bk then return "boost_key" end
             if uk==dk then return "driver_key" end
             if uk==rk then return "reset_key" end

@@ -27,6 +27,16 @@ return function(mod)
         merged=nil,
         stats={queued=0,consumed=0,cancelled=0,expired=0,native_hits=0},
     }
+    -- Only remapped PAD actions may supply the modifier. Merged PC inputs
+    -- are deliberately excluded, even when they share a game action.
+    function inp.pad_chords(l3,r3,shoulder,lb,primary,secondary)
+        local sticks=l3 and r3
+        local bp,dp=mod.cfg.pad_boost_preset or 1,mod.cfg.pad_driver_preset or 1
+        local neutral=(bp==1 and sticks) or (bp==2 and lb and l3)
+        local modifier=(dp==1 and (shoulder or sticks)) or (dp==2 and sticks)
+        return not not neutral,not not (modifier and primary and secondary),not not modifier
+    end
+
     mod.input=inp
     mod.stats.input=inp.stats
 
@@ -357,10 +367,18 @@ return function(mod)
         local pad_sp=vkey_on(pad,idx.special)
         local pad_dg=vkey_on(pad,idx.dodge)
 
-        local primary_down=lmb_down or pad_pri or vkey_on(merged,idx.primary)
-        local secondary_down=rmb_down or pad_sec or vkey_on(merged,idx.secondary)
-        local special_down=pad_sp or vkey_on(merged,idx.special)
-        local dodge_down=space_down or pad_dg or vkey_on(merged,idx.dodge)
+        local primary_down,secondary_down,special_down,dodge_down
+        if merged then
+            primary_down=pad_pri or vkey_on(merged,idx.primary)
+            secondary_down=pad_sec or vkey_on(merged,idx.secondary)
+            special_down=pad_sp or vkey_on(merged,idx.special)
+            dodge_down=pad_dg or vkey_on(merged,idx.dodge)
+        else
+            primary_down=lmb_down or pad_pri
+            secondary_down=rmb_down or pad_sec
+            special_down=pad_sp
+            dodge_down=space_down or pad_dg
+        end
 
         local pad_l3=vkey_on(pad,idx.l3)
         local pad_r3=vkey_on(pad,idx.r3)
@@ -368,23 +386,17 @@ return function(mod)
         local pad_dash=vkey_on(pad,idx.dash)
         local pad_lb=vkey_on(pad,idx.lb)
 
-        local sticks=pad_l3 and pad_r3
-        local boostPreset=mod.cfg.pad_boost_preset or 1
-        local pad_boost=false
-        if boostPreset==1 then
-            pad_boost=sticks
-        elseif boostPreset==2 then
-            pad_boost=pad_lb and pad_l3
-        end
+        local ok,seal=false,true
+        if pad then ok,seal=pcall(pad.get_field,pad,"_SealAll") end
+        if not ok or seal==true then inp.pad_resync=true end
+        local pad_boost,pad_driver=inp.pad_chords(pad_l3,pad_r3,pad_rb or pad_dash,pad_lb,pad_pri,pad_sec)
 
-        local driverPreset=mod.cfg.pad_driver_preset or 1
-        local pad_driver=false
-        if driverPreset==1 then
-            pad_driver=(pad_rb or pad_dash or sticks) and pad_pri and pad_sec
-        elseif driverPreset==2 then
-            pad_driver=sticks and pad_pri and pad_sec
+        if inp.pad_resync then
+            pad_boost=false;pad_driver=false
+            if ok and not seal and not (pad_l3 or pad_r3 or pad_rb or pad_dash or pad_lb or pad_pri or pad_sec) then
+                inp.pad_resync=false
+            end
         end
-
         local kbm_chord=(mod.cfg.enable_driver_chord~=false) and boost_down and primary_down and secondary_down
 
         local cur={
@@ -428,6 +440,11 @@ return function(mod)
             inp.buf=nil
             inp.clear_ex_window()
             inp.pending_boost=nil
+        end
+
+        -- The active engine owns action windows. Do not leave a queued driver on swap.
+        if mod.active_plugin and mod.active_plugin.hosted then
+            inp.buf=nil;inp.pending_boost=nil;sync_prev(cur);return
         end
 
         -- Lane 2: Per-EX-stage follow-up pre-input (latest fresh edge wins; held entry buttons cannot leak)

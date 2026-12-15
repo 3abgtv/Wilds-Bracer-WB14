@@ -16,12 +16,15 @@ return function(mod)
         action_map={},
         slot=1,
         aerial_speed=1.20,
-        tornado_mv=1.25,
-        thrust_mv=1.25,
-        spiral_mv=1.35,
-        kinsect_combo_mv=1.20,
+        tornado_mv=1.686,     -- 01_操虫棍.csv: 增幅飞圆斩 118 / 70
+        desc_slash_mv=1.125,  -- 01_操虫棍.csv: 增幅强化急袭斩 162 / 144
+        thrust_mv=1.262,      -- 01_操虫棍.csv: 增幅强化急袭突刺 135 / 107
+        aerial_slash_mv=1.333,-- 01_操虫棍.csv: 增幅强化跳跃斩 56 / 42
+        spiral_mv=0.674,      -- 01_操虫棍.csv: 增幅相杀大车轮 97 / cHoldAttackSuper(144)
+        kinsect_combo_mv=1.40,-- 01_操虫棍.csv: 猎虫连斩 117 / cBatonSSlashSuper(84)
         stats={
             gestures=0, spirals=0, kinsect_slashes=0,
+            spiral_hits=0, kinsect_hits=0, carriers_mapped=0,
             offsets=0, multi_extracts=0, powder_triggers=0, aerial_boosts=0,
         },
         state={
@@ -40,6 +43,7 @@ return function(mod)
 
     local TORNADO_CLASSES={cBatonSpinSlashSuper=true,cBatonWSlashSuper=true}
     local DESC_SLASH_CLASSES={cHoldAttack=true,cHoldAttackSuper=true}
+    local AERIAL_SLASH_CLASSES={cBatonJSlash=true,cBatonJSlashSuper=true}
     local AERIAL_CLASSES={cSelfJump=true,cSelfJumpNoCombo=true,cBatonJMoveSlash=true,cBatonJMoveSlashSuper=true,cBatonJSlash=true,cBatonJSlashSuper=true}
     local INSECT_CLASSES={cInsectAttackPenetrate=true,cGunShot=true,cGunShotAim=true,cGunShotAir=true,cAimAttack=true,cAimAttackAir=true}
     local TORNADO_CANCEL_FRAME=26.0
@@ -59,27 +63,55 @@ return function(mod)
         {70,"wpEX10_00_070",45},{71,"wpEX10_00_071",17},{72,"wpEX10_00_072",10},
     }
 
+    local KNOWN_WP10_ACTIONS={
+        cIdle={cat=1,idx=14},
+        cBatonUSlash={cat=2,idx=0},
+        cBatonWSlash={cat=2,idx=2},
+        cBatonFinish={cat=2,idx=4},
+        cBatonFSlash={cat=2,idx=8},
+        cBatonSSlashSuper={cat=2,idx=10},
+        cBatonSpinSlashSuper={cat=2,idx=11},
+        cHoldAttackSuper={cat=2,idx=22},
+    }
+
     local function scan_actions(ctrl)
         p.action_map={}
-        if not ctrl then return end
-        for cat=0,12 do
-            local okN,n=pcall(function() return ctrl:call("getActionNum",cat) end)
-            if okN and type(n)=="number" and n>0 and n<4096 then
-                for idx=0,n-1 do
-                    local okA,act=pcall(function() return ctrl:call("getAction",cat,idx) end)
-                    if okA and act then
-                        local nm=mod.typename(act) or ""
-                        local short=nm:match("([^.]+)$") or nm
-                        if short~="" and not p.action_map[short] then
-                            p.action_map[short]={cat=cat,idx=idx}
+        if ctrl then
+            for cat=0,12 do
+                local okN,n=pcall(function() return ctrl:call("getActionNum",cat) end)
+                if okN and type(n)=="number" and n>0 and n<4096 then
+                    for idx=0,n-1 do
+                        local okA,act=pcall(function() return ctrl:call("getAction",cat,idx) end)
+                        if okA and act then
+                            local nm=mod.typename(act) or ""
+                            local short=nm:match("([^.]+)$") or nm
+                            if short~="" and not p.action_map[short] then
+                                p.action_map[short]={cat=cat,idx=idx}
+                            end
                         end
                     end
                 end
             end
         end
+        -- Retail ace.cActionController does not expose getActionNum/getAction; seed live-verified Wp10 carriers.
+        for short,spec in pairs(KNOWN_WP10_ACTIONS) do
+            if not p.action_map[short] then
+                p.action_map[short]={cat=spec.cat,idx=spec.idx}
+            end
+        end
+        local cnt=0
+        for _ in pairs(p.action_map) do cnt=cnt+1 end
+        p.stats.carriers_mapped=cnt
+    end
+
+    local function ensure_actions()
+        if not next(p.action_map) then
+            scan_actions(mod.cache.action_ctrl)
+        end
     end
 
     local function request_carrier(shortName)
+        ensure_actions()
         local entry=p.action_map[shortName]
         if not entry then return false end
         if mod.motion_player and mod.motion_player.handoff_carrier then
@@ -91,6 +123,7 @@ return function(mod)
     local function play_ex(motId,endFrame,stageName,carrierShort,opts)
         if not (p.ready and mod.motion_player) then return false end
         opts=opts or {}
+        ensure_actions()
         local entry=carrierShort and p.action_map[carrierShort] or nil
         local carrier=entry and {short=carrierShort,cat=entry.cat,idx=entry.idx} or nil
         local ok=mod.motion_player.play({
@@ -99,6 +132,7 @@ return function(mod)
             end_frame=endFrame or 120.0,
             stage=stageName,
             carrier=carrier,
+            reenter=opts.reenter==true,
             start_frame=opts.start_frame or 0.0,
             blend_in=opts.blend_in or 4.0,
             blend_out=opts.blend_out or 5.0,
@@ -210,8 +244,9 @@ return function(mod)
         else
             mod.boost.activate("boost_driver_refresh",true)
         end
-        local carrier=p.action_map["cHoldAttackSuper"] and "cHoldAttackSuper" or (p.action_map["cBatonUSlashSuper"] and "cBatonUSlashSuper" or "cIdle")
-        if play_ex(8,274,"spiral",carrier) then -- wpEX10_00_010 Boosted Offset Spiral
+        ensure_actions()
+        local carrier=p.action_map["cHoldAttackSuper"] and "cHoldAttackSuper" or (p.action_map["cBatonSpinSlashSuper"] and "cBatonSpinSlashSuper" or "cIdle")
+        if play_ex(8,274,"spiral",carrier,{reenter=(carrier~="cIdle")}) then -- wpEX10_00_010 Boosted Offset Spiral
             p.stats.spirals=p.stats.spirals+1
             return true
         end
@@ -219,7 +254,9 @@ return function(mod)
     end
 
     function p.trigger_kinsect_slash()
-        if play_ex(24,150,"kinsect_slash","cBatonSSlashSuper") then -- wpEX10_00_024 Kinsect Slash Combo
+        ensure_actions()
+        local carrier=p.action_map["cBatonSSlashSuper"] and "cBatonSSlashSuper" or (p.action_map["cBatonSpinSlashSuper"] and "cBatonSpinSlashSuper" or "cIdle")
+        if play_ex(24,150,"kinsect_slash",carrier,{reenter=(carrier~="cIdle")}) then -- wpEX10_00_024 Kinsect Slash Combo
             p.stats.kinsect_slashes=p.stats.kinsect_slashes+1
             trigger_multi_extract(mod.cache.handling)
             return true
@@ -248,19 +285,28 @@ return function(mod)
         if p.state.stage=="spiral" then
             return {mv_scale=p.spiral_mv,skip_base_boost=true}
         elseif p.state.stage=="kinsect_slash" then
-            return {mv_scale=p.kinsect_combo_mv}
+            return {mv_scale=p.kinsect_combo_mv,skip_base_boost=true}
         end
         if not boosted then return nil end
         local _,_,_,short=mod.current_action(mod.cache.hunter)
         if TORNADO_CLASSES[short] then
             return {mv_scale=p.tornado_mv,skip_base_boost=true}
+        elseif DESC_SLASH_CLASSES[short] then
+            return {mv_scale=p.desc_slash_mv,skip_base_boost=true}
         elseif short=="cBatonJDiveAttack" then
             return {mv_scale=p.thrust_mv,skip_base_boost=true}
+        elseif AERIAL_SLASH_CLASSES[short] then
+            return {mv_scale=p.aerial_slash_mv,skip_base_boost=true}
         end
         return nil
     end
 
     function p.on_attack_hit(m,hit,act)
+        if p.state.stage=="spiral" then
+            p.stats.spiral_hits=(p.stats.spiral_hits or 0)+1
+        elseif p.state.stage=="kinsect_slash" then
+            p.stats.kinsect_hits=(p.stats.kinsect_hits or 0)+1
+        end
         if not mod.boost.is_active() then return end
         local _,_,_,short=mod.current_action(mod.cache.hunter)
         if short=="cBatonJDiveAttack" or p.state.stage=="kinsect_slash" then
@@ -358,16 +404,36 @@ return function(mod)
         end
     end
 
+    local STAGE_LABELS_ZH={
+        spiral="相杀大车轮",
+        kinsect_slash="猎虫连斩",
+        gesture="增幅启动",
+        preview="动作预览",
+    }
+    local STAGE_LABELS_EN={
+        spiral="Offset Spiral",
+        kinsect_slash="Kinsect Slash",
+        gesture="Boost",
+        preview="Preview",
+    }
+
     function p.draw_hud_badge(m,font,x,y,sc)
         if not font then return end
-        local txt=string.format("%s%s",p.state.triple_up and "3灯 " or "",p.state.stage or "ready")
-        d2d.text(font,txt,x-76*sc,y-4*sc,p.state.triple_up and 0xFFFFD066 or 0xFFB8C0C8)
+        local isEn=(m.cfg and m.cfg.language=="en")
+        local tbl=isEn and STAGE_LABELS_EN or STAGE_LABELS_ZH
+        local st=p.state.stage
+        local label=(st and (tbl[st] or st)) or (isEn and "ready" or "待机")
+        local txt=string.format("%s%s",p.state.triple_up and (isEn and "3-Extract " or "3灯 ") or "",label)
+        local col=(st=="kinsect_slash" and 0xFF66F2FF) or (st=="spiral" and 0xFFFFE066) or (p.state.triple_up and 0xFFFFD066) or 0xFFB8C0C8
+        d2d.text(font,txt,x,y,col)
     end
 
     function p.draw_menu(m,t)
-        imgui.text(string.format("Bank %d Ready: %s | 3-Extract: %s | Stage: %s",p.bank_id,tostring(p.ready),tostring(p.state.triple_up),tostring(p.state.stage or "idle")))
-        imgui.text(string.format("Gestures %d | Spirals %d | KinsectCombo %d | Offsets %d | MultiExtract %d | AerialBoost %d",
-            p.stats.gestures,p.stats.spirals,p.stats.kinsect_slashes,p.stats.offsets,p.stats.multi_extracts,p.stats.aerial_boosts))
+        imgui.text(string.format("Bank %d Ready: %s | Carriers: %d | 3-Extract: %s | Stage: %s",
+            p.bank_id,tostring(p.ready),p.stats.carriers_mapped or 0,tostring(p.state.triple_up),tostring(p.state.stage or "idle")))
+        imgui.text(string.format("Gestures %d | Spirals %d (hits %d) | KinsectCombo %d (hits %d) | Offsets %d | MultiExtract %d | AerialBoost %d",
+            p.stats.gestures,p.stats.spirals,p.stats.spiral_hits or 0,p.stats.kinsect_slashes,p.stats.kinsect_hits or 0,
+            p.stats.offsets,p.stats.multi_extracts,p.stats.aerial_boosts))
         local dName=m.hotkey and m.hotkey.name(m.hotkey.get("driver_key",p.id),m.hotkey.defaults.driver_key) or "Z"
         if imgui.button("Trigger Boosted Offset Spiral ("..dName..")###Wp10Spiral") then p.trigger_spiral() end
         if imgui.button("Trigger Kinsect Slash Combo (24)###Wp10KCombo") then p.trigger_kinsect_slash() end

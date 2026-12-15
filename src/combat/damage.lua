@@ -53,8 +53,9 @@ return function(mod)
                 local okA,atk=pcall(function() return hit:get_field("<AttackData>k__BackingField") end)
                 if not (okA and atk) then return end
                 atk=d.restore_if_cloned(hit,atk)
-                local boosted=mod.boost and mod.boost.is_active()
                 local plugin=mod.active_plugin
+                if not plugin or plugin.hosted then return end
+                local boosted=mod.boost and mod.boost.is_active()
                 local pmod=nil
                 if plugin and plugin.get_damage_mod then
                     local okP,res=pcall(plugin.get_damage_mod,mod,hit,atk,boosted)
@@ -67,7 +68,7 @@ return function(mod)
                 if not copy then return end
                 local okM,baseAtk=pcall(function() return atk:get_field("_Attack") end)
                 if okM and mod.valid(baseAtk) then
-                    pcall(function() copy:set_field("_Attack",math.floor(baseAtk*mvScale+0.5)) end)
+                    pcall(function() copy:set_field("_Attack",math.floor(mod.rules.physical(baseAtk,mvScale)+0.5)) end)
                 end
                 if boosted then
                     for _,fld in ipairs({{"_PartsRate",mod.DEV.boost_parts_rate or 1.2},{"_TearRate",mod.DEV.boost_wound_rate or 1.2},{"_Stun",mod.DEV.boost_stun_rate or 1.2}}) do
@@ -93,6 +94,8 @@ return function(mod)
                 local h=sdk.to_managed_object(args[2])
                 local hit=sdk.to_managed_object(args[3])
                 if not (h and hit and mod.same(h,mod.cache.hunter)) then return end
+                local plugin=mod.active_plugin
+                if not plugin or plugin.hosted then return end
                 d.hits=d.hits+1
                 local act=mod.current_action(h)
                 if mod.boost then mod.boost.record_hit(act) end
@@ -107,7 +110,8 @@ return function(mod)
         if mCond then
             sdk.hook(mCond,function(args)
                 local st=thread.get_hook_storage()
-                st.wb14_cond=(mod.alive and mod.cfg.enabled and mod.cfg.boost_status~=false and mod.boost and mod.boost.is_active()) or false
+                local plugin=mod.active_plugin
+                st.wb14_cond=(mod.alive and mod.cfg.enabled and mod.cfg.boost_status~=false and (plugin and not plugin.hosted) and mod.boost and mod.boost.is_active()) or false
             end,function(ret)
                 local st=thread.get_hook_storage()
                 if st.wb14_cond then

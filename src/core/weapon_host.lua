@@ -1,0 +1,187 @@
+-- MODULE core/weapon_host
+do
+local initialize=(function()
+return function(mod)
+    local host={mounted={},plugins={},stats={mounted=0,syncs=0,load_errors=0,errors=0,engines={}}}
+    mod.weapon_host=host
+    mod.stats.weapon_host=host.stats
+    local fields={enabled="enabled",language="language",boost_hud="boost_hud",
+        boost_scale="hud_scale",boost_x="hud_x",boost_y="hud_y",boost_key="boost_key",
+        driver_key="driver_key",boost_status="boost_status",boost_focus="boost_focus",
+        boost_prolonger="boost_prolonger"}
+    local function fault(p,op,err)
+        local msg=p.id.."."..op..": "..tostring(err)
+        if p.last_error~=msg then
+            p.last_error=msg;host.stats.errors=host.stats.errors+1
+            if mod.fail then mod.fail("weapon_host",msg) end
+        end
+        return false
+    end
+    local function value(p,key)
+        if key=="boost_key" or key=="driver_key" then return mod.hotkey.get(key,p.id) end
+        return mod.cfg[key]
+    end
+    -- The host is the only persistent owner of shared fields. The engine's
+    -- own config still owns its animation, VFX, SFX and camera options.
+    function host.apply(eng,id)
+        local p=host.plugins[id]
+        if not p or eng~=p.engine or not eng.cfg then return false end
+        local changed=false
+        for dst,key in pairs(fields) do
+            local v=value(p,key)
+            if v~=nil and eng.cfg[dst]~=v then eng.cfg[dst]=v;changed=true end
+        end
+        if changed then host.stats.syncs=host.stats.syncs+1 end
+        return true
+    end
+    local function sync(p)
+        local e=p.engine
+        if not e then return end
+        local ok,result
+        if e.wb14_sync then ok,result=pcall(e.wb14_sync,mod)
+        else ok,result=pcall(host.apply,e,p.id) end
+        if not ok or not result then return fault(p,"sync",result) end
+        local st=e.stats or {}
+        local d=p.diag
+        d.version=e.VERSION or "unknown";d.ready=st.ready~=false and e.alive~=false
+        d.errors=st.errors or 0;d.error=st.error
+        local cut=st.double_slash
+        if cut then
+            d.cost=cut.base_stamina;d.payments=cut.stamina_requests
+            d.before=cut.stamina_before;d.after=cut.stamina_after_tick
+        end
+        local hit=st.boost_damage and st.boost_damage.last
+        if hit and type(hit.physical)=="number" and type(hit.scaled_physical)=="number" then
+            d.move=hit.move or "other";d.raw=hit.physical;d.scaled=hit.scaled_physical
+        end
+        local ctl=st.controller_boost
+        if ctl then d.pad_attempts=ctl.attempts;d.pad_accepted=ctl.accepted end
+        local b=e.boost and e.boost.state
+        if b then
+            d.phase=b.phase or "inactive";d.reserve=b.reserve or 0
+            d.remaining=b.remaining or 0;d.duration=b.duration or 25;d.serial=b.serial or 0
+        end
+        if mod.active_plugin==p then mod.boost.hosted_view=b and d or nil end
+    end
+    function host.sync_all()
+        for _,p in pairs(host.plugins) do sync(p) end
+    end
+    function host.draw_status()
+        for id,d in pairs(host.stats.engines) do
+            imgui.text(string.format("%s v%s | ready=%s | errors=%d | %s",id,d.version or "?",tostring(d.ready),d.errors or 0,d.phase or "-"))
+            if d.cost then imgui.text(string.format("Double | base %.2f | requests %d | %s -> %s",d.cost,d.payments or 0,tostring(d.before),tostring(d.after))) end
+            if d.raw then imgui.text(string.format("%s | physical %.2f -> %.2f",tostring(d.move),d.raw,d.scaled)) end
+            if d.error then imgui.text(tostring(d.error)) end
+        end
+    end
+    function host.register(spec)
+        assert(type(spec.wp_type)=="number" and type(spec.engine_module)=="string")
+        local p=spec
+        p.hosted=true;p.uses_hosted_hud=true
+        p.diag={weapon_id=p.id,ready=false}
+        host.plugins[p.id]=p;host.stats.engines[p.id]=p.diag
+        function p.install()
+            if p.engine or p.load_failed then return end
+            local previous=_G.WB14_HOST
+            _G.WB14_HOST=mod
+            local ok,e=pcall(require,p.engine_module)
+            _G.WB14_HOST=previous
+            if not ok or type(e)~="table" or not e.boost or not e.cfg or (e.wb14 and e.wb14~=mod) then
+                p.load_failed=true;host.stats.load_errors=host.stats.load_errors+1
+                return fault(p,"load",e)
+            end
+            p.engine=e;host.mounted[p.id]=e
+            host.stats.mounted=host.stats.mounted+1
+            sync(p)
+        end
+        function p.on_activate()
+            p.install();sync(p)
+        end
+        function p.on_emergency_reset()
+            local e=p.engine
+            if mod.active_plugin~=p or not e or not e.alive or not e.clear_player then return false end
+            local ok,err=pcall(e.clear_player)
+            if not ok then return fault(p,"reset",err) end
+            mod.hotkey.release_required=true
+            mod.status_dirty=true
+            return true
+        end
+        function p.on_teardown()
+            mod.boost.hosted_view=nil
+        end
+        local function owned()
+            local e=p.engine
+            return mod.alive and mod.active_plugin==p and e and e.alive~=false
+                and (not e.stats or e.stats.ready~=false) and e.boost and e.boost.state
+        end
+        local function checkpoint()
+            local e=p.engine
+            e.status_written=false;mod.status_dirty=true
+            sync(p)
+            if e.boost.checkpoint then
+                local ok,err=pcall(e.boost.checkpoint)
+                if not ok then fault(p,"checkpoint",err) end
+            end
+        end
+        function p.fill_boost()
+            local s=owned()
+            if not s then return false end
+            s.reserve=(p.engine.DEV or {}).boost_capacity or 300
+            p.engine.boost.dirty=true;checkpoint()
+            return true
+        end
+        function p.can_activate()
+            local s=owned()
+            return not not (s and mod.cfg.enabled and s.phase=="inactive" and s.reserve>=((p.engine.DEV or {}).boost_cost or 100))
+        end
+        function p.set_boost(enable)
+            local s=owned()
+            if not s or (enable and not p.can_activate()) then return false end
+            if not enable and s.phase~="active" and s.phase~="ending" then return false end
+            sync(p)
+            local b=p.engine.boost
+            local ok,res
+            if enable then ok,res=pcall(b.pay,{boost_serial=s.serial},"neutral")
+            else ok,res=pcall(b.deactivate,{boost_serial=s.serial}) end
+            if not ok then return fault(p,"boost",res) end
+            if res~=true then sync(p);return false end
+            checkpoint();return true
+        end
+        function p.toggle_boost()
+            local s=owned()
+            return not not (s and p.set_boost(s.phase=="inactive"))
+        end
+        function p.draw_menu()
+            local e=p.engine
+            if not e or not e.draw_menu then imgui.text("Unavailable: "..p.id);return end
+            sync(p)
+            local ok,err=pcall(e.draw_menu)
+            if not ok then return fault(p,"menu",err) end
+            local dirty=false
+            for dst,key in pairs(fields) do
+                local v=e.cfg[dst]
+                if v~=nil and v~=value(p,key) then
+                    if key=="boost_key" or key=="driver_key" then
+                        if mod.hotkey.set(key,v,p.id) then dirty=true end
+                    else mod.cfg[key]=v;dirty=true end
+                end
+            end
+            if dirty then host.sync_all();mod.save_config() end
+        end
+        mod.register_weapon(p)
+        return p
+    end
+    function host.shutdown_all()
+        for _,p in pairs(host.plugins) do
+            if not p.closed and p.engine and p.engine.shutdown then
+                p.closed=true
+                local ok,err=pcall(p.engine.shutdown)
+                if not ok then fault(p,"shutdown",err) end
+            end
+        end
+    end
+end
+end)()
+initialize(mod)
+end
+

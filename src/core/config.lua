@@ -7,15 +7,18 @@ return function(mod)
         enabled=true,
         language="zh",
         boost_hud=true,
-        hud_scale=1.0,
-        hud_x=0,
-        hud_y=0,
+        hud_scale=0.85,
+        hud_x=0.5,
+        hud_y=0.875,
+        hud_layout_v1=true,
+        hud_layout_v2=true,
         input_buffer=0.35,
         boost_key=0x47,
         driver_key=0x5A,
         reset_key=0x08,
-        ui_toggle_key=0x77,
+        ui_toggle_key=0x78,
         ui_key_auto=true,
+        ui_key_v2=true,
         ui_show_hint=true,
         ui_tab=1,
         dodge_delay_scope=1,
@@ -25,6 +28,7 @@ return function(mod)
         pad_boost_preset=1,
         pad_driver_preset=1,
         boost_status=true,
+        ls_double_cost=50.0,
         boost_focus=true,
         boost_prolonger=true,
         weapon_keys={},
@@ -92,9 +96,28 @@ return function(mod)
             if not mod.hotkey.valid(mod.cfg.ui_toggle_key) then mod.cfg.ui_toggle_key=defaults.ui_toggle_key end
         end
 
+        local migrated=false
+        if not (saved and saved.hud_layout_v2==true) then
+            mod.cfg.hud_x=defaults.hud_x
+            mod.cfg.hud_y=defaults.hud_y
+            mod.cfg.hud_scale=defaults.hud_scale
+            mod.cfg.hud_layout_v1=true
+            mod.cfg.hud_layout_v2=true
+            migrated=true
+        end
+        if not (saved and saved.ui_key_v2==true) then
+            if type(mod.cfg.ui_toggle_key)=="number" and mod.cfg.ui_toggle_key>=0x70 and mod.cfg.ui_toggle_key<=0x77 then
+                mod.cfg.ui_toggle_key=defaults.ui_toggle_key
+                mod.cfg.ui_key_auto=true
+            end
+            mod.cfg.ui_key_v2=true
+            migrated=true
+        end
+
+        clamp_cfg("ls_double_cost",1,100)
         clamp_cfg("hud_scale",0.3,4.0)
-        clamp_cfg("hud_x",-2000,2000)
-        clamp_cfg("hud_y",-2000,2000)
+        clamp_cfg("hud_x",0.0,1.0)
+        clamp_cfg("hud_y",0.0,1.0)
         clamp_cfg("input_buffer",0.1,1.0)
         clamp_cfg("pad_boost_preset",1,3)
         clamp_cfg("pad_driver_preset",1,3)
@@ -105,7 +128,7 @@ return function(mod)
             mod.cfg.language=defaults.language
         end
 
-        if not loaded then
+        if not loaded or migrated then
             mod.save_config()
         end
         return true

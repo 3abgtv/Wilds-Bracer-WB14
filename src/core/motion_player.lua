@@ -10,6 +10,8 @@ return function(mod)
         installed=false,
         crossfade=nil,
         smooth=nil,
+        base_layer=0,
+        req_sig="changeActionRequestWithDamageCheck(app.AppActionDef.LAYER, ace.ACTION_ID, System.Boolean)",
         stats={
             plays=0,
             deferred=0,
@@ -18,6 +20,8 @@ return function(mod)
             stale_blocked=0,
             timeouts=0,
             weapon_guards=0,
+            carrier_requests=0,
+            carrier_commits=0,
         },
     }
     mod.motion_player=mp
@@ -111,12 +115,25 @@ return function(mod)
         if not (h and cat~=nil and idx~=nil) then return false end
         local aidTD=sdk and sdk.find_type_definition and sdk.find_type_definition("ace.ACTION_ID")
         local ok=false
-        if aidTD and ValueType and ValueType.new and sdk.set_native_field then
+        if aidTD and ValueType and ValueType.new then
             ok=pcall(function()
                 local aid=ValueType.new(aidTD)
-                sdk.set_native_field(aid,aidTD,"_Category",cat)
-                sdk.set_native_field(aid,aidTD,"_Index",idx)
-                h:call("changeActionRequest",0,aid,false)
+                if aid.set_field then
+                    aid:set_field("_Category",cat)
+                    aid:set_field("_Index",idx)
+                elseif sdk.set_native_field then
+                    sdk.set_native_field(aid,aidTD,"_Category",cat)
+                    sdk.set_native_field(aid,aidTD,"_Index",idx)
+                end
+                local called=false
+                local okR,res=pcall(function() return h:call(mp.req_sig,mp.base_layer or 0,aid,false) end)
+                if okR and res~=false then
+                    called=true
+                else
+                    local okR2,res2=pcall(function() return h:call("changeActionRequest",mp.base_layer or 0,aid,false) end)
+                    called=okR2 and res2~=false
+                end
+                assert(called,"action request failed")
             end)
         end
         if not ok and mod.cache.action_ctrl then
@@ -159,6 +176,7 @@ return function(mod)
 
         mp.active=session
         mp.stats.plays=mp.stats.plays+1
+        mp.stats.carrier_commits=(mp.stats.carrier_commits or 0)+1
         if mod.input then
             mod.input.last_action_short=curShort
             local a=mod.current_action(hunter)
@@ -206,11 +224,13 @@ return function(mod)
                 expires=os.clock()+0.25,
             }
             local _,_,_,curShort=mod.current_action(hunter)
-            if curShort~=c.short then
+            local wasSame=(curShort==c.short)
+            if not wasSame or spec.reenter then
                 mp.request_action(c.cat,c.idx)
+                mp.stats.carrier_requests=(mp.stats.carrier_requests or 0)+1
                 _,_,_,curShort=mod.current_action(hunter)
             end
-            if curShort==c.short then
+            if curShort==c.short and not (wasSame and spec.reenter) then
                 return mp.commit_pending()
             end
             mp.stats.deferred=mp.stats.deferred+1
@@ -227,6 +247,14 @@ return function(mod)
         local bid=layer:call("get_MotionBankID")
         local mid=layer:call("get_MotionID")
         if bid~=s.bank_id or mid~=s.mot_id then
+            if s.pose_pending and (s.wait_ticks or 0)<2 then
+                local _,_,_,curShort=mod.current_action(mod.cache.hunter)
+                if curShort==s.carrier_short then
+                    s.wait_ticks=(s.wait_ticks or 0)+1
+                    apply_motion(layer,s.bank_id,s.mot_id,s.start_frame,0.0)
+                    return s.start_frame,false
+                end
+            end
             return nil,false
         end
         local f=layer:call("get_Frame") or 0.0
@@ -327,6 +355,7 @@ return function(mod)
         if mp.installed then return true end
         mp.crossfade=mod.try_bind_enum and mod.try_bind_enum("via.motion.InterpolationMode","CrossFade") or nil
         mp.smooth=mod.try_bind_enum and mod.try_bind_enum("via.motion.InterpolationCurve","Smooth") or nil
+        mp.base_layer=(mod.try_bind_enum and mod.try_bind_enum("app.AppActionDef.LAYER","BASE")) or 0
         if mod.input and mod.input.add_action_listener then
             mod.input.add_action_listener(mp.on_action_enter)
         end

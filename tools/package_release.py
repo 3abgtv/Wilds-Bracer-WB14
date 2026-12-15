@@ -102,9 +102,20 @@ $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $targets = @(
     "reframework\\autorun\\wb14_all_weapons_boost.lua",
+    "reframework\\autorun\\wb14_wp03_long_sword.lua",
+    "reframework\\autorun\\wb14_wp09_charge_blade.lua",
     "reframework\\autorun\\wb14_wp10_insect_glaive.lua",
+    "reframework\\autorun\\wb14",
     "reframework\\images\\WB14",
+    "reframework\\images\\WB14_HUD",
+    "reframework\\images\\WB14_HUD_CB",
+    "reframework\\images\\ls_radiance_slash_v2",
+    "reframework\\images\\ls_radiance_flash_v110b",
+    "reframework\\fonts\\LongSwordBoostUI-v15.ttf",
+    "reframework\\fonts\\ChargeBladeBoostUI-v12.ttf",
     "natives\\stm\\wb_boost",
+    "natives\\stm\\ls_boost",
+    "natives\\stm\\cb_boost",
     "README-QUICKTEST.txt"
 )
 if ($RemovePrereqs) {

@@ -9,10 +9,75 @@ return function(mod)
     local ui={
         window_open=false,
         tab=mod.cfg.ui_tab or 1,
-        width=560,
-        height=520,
+        width=760,
+        height=620,
+        font=nil,
+        font_tried=false,
+        font_name="WB14UI-v1.ttf",
     }
     mod.ui=ui
+
+    local function collect_utf8_codepoints(str,set)
+        if type(str)~="string" then return end
+        local i,n=1,#str
+        while i<=n do
+            local b1=str:byte(i)
+            if b1<0x80 then
+                set[b1]=true; i=i+1
+            elseif b1>=0xC2 and b1<0xE0 and i+1<=n then
+                local b2=str:byte(i+1)
+                set[(b1-0xC0)*64+(b2-0x80)]=true; i=i+2
+            elseif b1>=0xE0 and b1<0xF0 and i+2<=n then
+                local b2,b3=str:byte(i+1,i+2)
+                set[(b1-0xE0)*4096+(b2-0x80)*64+(b3-0x80)]=true; i=i+3
+            elseif b1>=0xF0 and b1<0xF5 and i+3<=n then
+                local b2,b3,b4=str:byte(i+1,i+3)
+                set[(b1-0xF0)*262144+(b2-0x80)*4096+(b3-0x80)*64+(b4-0x80)]=true; i=i+4
+            else
+                i=i+1
+            end
+        end
+    end
+
+    function ui.load_font()
+        if ui.font_tried then return ui.font end
+        ui.font_tried=true
+        if not (imgui and imgui.load_font) then return nil end
+        local cps={}
+        for cp=0x20,0x7E do cps[cp]=true end
+        collect_utf8_codepoints("△×□○—·•【】（）「」『』：；，。！？、％＋－×÷ⅠⅡⅢⅣⅤⅥ…",cps)
+        if type(mod.UI)=="table" then
+            for _,locale in pairs(mod.UI) do
+                if type(locale)=="table" then
+                    for _,val in pairs(locale) do
+                        if type(val)=="string" then
+                            collect_utf8_codepoints(val,cps)
+                        elseif type(val)=="table" then
+                            for _,sub in ipairs(val) do collect_utf8_codepoints(sub,cps) end
+                        end
+                    end
+                end
+            end
+        end
+        local sorted={}
+        for cp in pairs(cps) do sorted[#sorted+1]=cp end
+        table.sort(sorted)
+        local ranges={}
+        for _,cp in ipairs(sorted) do ranges[#ranges+1]=cp; ranges[#ranges+1]=cp end
+        ranges[#ranges+1]=0
+        local ok,f=pcall(imgui.load_font,ui.font_name,24,ranges)
+        if ok and f then ui.font=f end
+        return ui.font
+    end
+
+    local function push_ui_font()
+        ui.load_font()
+        if ui.font and imgui and imgui.push_font then
+            local ok=pcall(imgui.push_font,ui.font)
+            if ok then return true end
+        end
+        return false
+    end
 
     function ui.open()
         ui.window_open=true
@@ -50,7 +115,7 @@ return function(mod)
         local cfg=mod.cfg
         local wpId=mod.active_plugin and mod.active_plugin.id
         local hk=mod.hotkey
-        local uName=hk and hk.name(hk.get("ui_toggle_key"),hk.defaults.ui_toggle_key) or "F8"
+        local uName=hk and hk.name(hk.get("ui_toggle_key"),hk.defaults.ui_toggle_key) or "F9"
         local bName=hk and hk.name(hk.get("boost_key",wpId),hk.defaults.boost_key) or "G"
         local dName=hk and hk.name(hk.get("driver_key",wpId),hk.defaults.driver_key) or "Z"
         local pbLabel=(t.pad_boost_opts and t.pad_boost_opts[cfg.pad_boost_preset or 1]) or "L3+R3"
@@ -99,15 +164,26 @@ return function(mod)
             local ce,ve=imgui.checkbox(t.enabled.."###WB14_ST_Enabled",cfg.enabled)
             if ce then cfg.enabled=ve; dirty=true end
 
-            local b=mod.boost.state
+            local b=mod.boost.current() or {phase="unavailable"}
             imgui.text(string.format("%s: %.0f / 300 | %s: %.1fs (%s)",t.boost_reserve,b.reserve or 0,t.boost_time,b.remaining or 0,b.phase))
             if imgui.button(t.fill_stocks.."###WB14_ST_Fill") then
-                b.reserve=mod.DEV.boost_capacity or 300
+                local p=mod.active_plugin
+                if p and p.fill_boost then
+                    pcall(p.fill_boost)
+                elseif mod.boost and mod.boost.state then
+                    mod.boost.state.reserve=mod.DEV.boost_capacity or 300
+                end
             end
             if imgui.same_line then imgui.same_line() end
             if imgui.button(string.format(t.toggle_boost,bName).."###WB14_ST_Toggle") then
-                if mod.boost.is_active() then mod.boost.deactivate(true,"menu")
-                else mod.boost.activate("menu",false) end
+                local p=mod.active_plugin
+                if p and p.toggle_boost then
+                    pcall(p.toggle_boost)
+                elseif mod.boost.is_active() then
+                    mod.boost.deactivate(true,"menu")
+                else
+                    mod.boost.activate("menu",false)
+                end
             end
 
             if imgui.separator then imgui.separator() end
@@ -134,11 +210,11 @@ return function(mod)
             if ch then cfg.boost_hud=vh; dirty=true end
             local cui,vui=imgui.checkbox((t.ui_hint_show or "Show UI Key Hint").."###WB14_ST_UIHint",cfg.ui_show_hint~=false)
             if cui then cfg.ui_show_hint=vui; dirty=true end
-            local cs,vs=imgui.slider_float(t.hud_scale.."###WB14_ST_HudScale",cfg.hud_scale or 1.0,0.5,2.0)
+            local cs,vs=imgui.slider_float(t.hud_scale.."###WB14_ST_HudScale",cfg.hud_scale or 0.85,0.3,2.0)
             if cs then cfg.hud_scale=vs; dirty=true end
-            local cx,vx=imgui.slider_float((t.hud_x_label or "HUD Offset X").."###WB14_ST_HudX",cfg.hud_x or 0,-800.0,800.0)
+            local cx,vx=imgui.slider_float((t.hud_x_label or "HUD Position X").."###WB14_ST_HudX",cfg.hud_x or 0.5,0.0,1.0)
             if cx then cfg.hud_x=vx; dirty=true end
-            local cy,vy=imgui.slider_float((t.hud_y_label or "HUD Offset Y").."###WB14_ST_HudY",cfg.hud_y or 0,-400.0,600.0)
+            local cy,vy=imgui.slider_float((t.hud_y_label or "HUD Position Y").."###WB14_ST_HudY",cfg.hud_y or 0.875,0.0,1.0)
             if cy then cfg.hud_y=vy; dirty=true end
             if imgui.button(t.hud_reset.."###WB14_ST_HudReset") then
                 mod.hud.reset_position()
@@ -148,6 +224,11 @@ return function(mod)
             if imgui.separator then imgui.separator() end
             local cib,vib=imgui.slider_float((t.input_buffer_label or "Pre-Input Buffer").."###WB14_ST_Buf",cfg.input_buffer or 0.35,0.15,0.60)
             if cib then cfg.input_buffer=vib; dirty=true end
+            if mod.weapons[3] then
+                local label=cfg.language=="zh" and "太刀二连斩基础耐力" or "LS Double Slash stamina"
+                local ch,val=imgui.slider_float(label.."###WB14_DoubleCost",cfg.ls_double_cost,1,100)
+                if ch then cfg.ls_double_cost=val;dirty=true end
+            end
             local cbs,vbs=imgui.checkbox((t.boost_status_opt or "Boost Status").."###WB14_ST_Status",cfg.boost_status~=false)
             if cbs then cfg.boost_status=vbs; dirty=true end
             local cbf,vbf=imgui.checkbox((t.boost_focus_opt or "Focus Skill").."###WB14_ST_Focus",cfg.boost_focus~=false)
@@ -169,6 +250,7 @@ return function(mod)
                     mod.hotkey.name(info.key),tostring(info.scanned_game),info.game_keys_count or 0))
             end
             imgui.text(string.format("%s: %d | HUD images: %d | v%s",t.status_errors,mod.stats.errors or 0,mod.hud.images_loaded or 0,tostring(mod.VERSION)))
+            if mod.weapon_host then mod.weapon_host.draw_status() end
             if mod.stats.error then imgui.text(tostring(mod.stats.error)) end
         end
 
@@ -186,12 +268,17 @@ return function(mod)
         if imgui.set_next_window_size then
             pcall(imgui.set_next_window_size,{ui.width,ui.height},4)
         end
+        local pushed=push_ui_font()
         local keepOpen=imgui.begin_window(t.title.." v"..tostring(mod.VERSION).."###WB14_Standalone_"..tostring(mod.GLOBAL_KEY),true,0)
         if keepOpen~=false then
+            if not pushed and imgui.set_window_font_scale then
+                pcall(imgui.set_window_font_scale,1.35)
+            end
             local ok,err=pcall(draw_body,t,uName,bName,dName,pbLabel,pdLabel)
             if not ok and mod.fail then mod.fail("ui.standalone",err) end
         end
         imgui.end_window()
+        if pushed and imgui.pop_font then pcall(imgui.pop_font) end
         if keepOpen==false then
             ui.close()
         end
@@ -202,6 +289,7 @@ return function(mod)
         local cfg=mod.cfg
         local t=mod.UI[cfg.language=="en" and "en" or "zh"]
         local uName,bName,dName=key_labels(t)
+        local pushed=push_ui_font()
         if imgui.tree_node(t.title.." ["..uName.."]###WB14_Root") then
             local dirty=false
             imgui.text(t.active_weapon..": "..tostring(mod.stats.player and mod.stats.player.active_name or "None").." | v"..tostring(mod.VERSION))
@@ -229,6 +317,7 @@ return function(mod)
             if dirty and mod.save_config then mod.save_config() end
             imgui.tree_pop()
         end
+        if pushed and imgui.pop_font then pcall(imgui.pop_font) end
     end
 end
 end)()

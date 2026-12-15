@@ -4,7 +4,7 @@ local initialize=(function()
 -- Shared 14-weapon Boost Bracer resource state machine (reserve 0..300, 25s timer, skills, pauses, wound rewards).
 return function(mod)
     local b={
-        ready=false,paused=false,in_tent=false,
+        ready=false,paused=false,in_tent=false,hosted_view=nil,
         state={
             phase="inactive", -- "inactive" | "active"
             reserve=300,      -- 0..300 (3 stocks)
@@ -17,7 +17,7 @@ return function(mod)
         },
     }
     mod.boost=b
-    mod.stats.boost={activations=0,deactivations=0,refunds=0,hits=0,wound_rewards=0}
+    mod.stats.boost={activations=0,deactivations=0,refunds=0,hits=0,wound_rewards=0,counter_rewards=0}
     local st=mod.stats.boost
     local lastClock=nil
 
@@ -42,15 +42,30 @@ return function(mod)
         return focusRate,prolongRate
     end
 
+    local function hosted()
+        local p=mod.active_plugin
+        return p and p.hosted and p
+    end
+    function b.current()
+        if hosted() then return b.hosted_view end
+        return b.state
+    end
     function b.is_active()
+        if hosted() then
+            local v=b.hosted_view
+            return v~=nil and v.phase=="active" and v.remaining>0
+        end
         return b.state.phase=="active" and b.state.remaining>0.0
     end
 
     function b.can_activate()
+        local p=hosted()
+        if p then return p.can_activate() end
         return mod.cfg.enabled and not b.is_active() and b.state.reserve>=stock_cost()
     end
 
     function b.activate(reason,refreshIfActive)
+        local p=hosted();if p then return p.set_boost(true) end
         if not mod.cfg.enabled then return false,"disabled" end
         if b.is_active() and not refreshIfActive then return false,"already_active" end
         if b.state.reserve<stock_cost() then return false,"insufficient_reserve" end
@@ -68,6 +83,7 @@ return function(mod)
     end
 
     function b.deactivate(refundProp,reason)
+        local p=hosted();if p then return p.set_boost(false) end
         if not b.is_active() then return false end
         if refundProp and b.state.duration>0 then
             local frac=math.max(0.0,math.min(1.0,b.state.remaining/b.state.duration))
@@ -91,11 +107,13 @@ return function(mod)
     end
 
     function b.add_reserve(points)
+        local p=hosted();if p then return false end
         local focusRate=b.skill_rates()
         b.state.reserve=math.min(max_reserve(),b.state.reserve+(points or 0)*focusRate)
     end
 
     function b.record_hit(actionObj)
+        local p=hosted();if p then return false end
         if not mod.cfg.enabled then return end
         if not mod.same(actionObj,b.state.last_action) then
             b.state.last_action=actionObj
@@ -104,26 +122,40 @@ return function(mod)
         local cap=mod.DEV.boost_hit_action_cap or 2
         if b.state.action_hits<cap then
             b.state.action_hits=b.state.action_hits+1
-            b.add_reserve(mod.DEV.boost_hit_points or 1)
+            mod.rules.reward(b.add_reserve,mod.DEV.boost_hit_points or 1)
             st.hits=st.hits+1
         end
     end
 
     function b.record_wound_break()
+        local p=hosted();if p then return false end
         if not mod.cfg.enabled then return end
         st.wound_rewards=st.wound_rewards+1
-        if b.is_active() then
-            local focusRate=b.skill_rates()
-            b.state.remaining=math.min(b.state.duration,b.state.remaining+b.state.duration*0.50*focusRate)
-        else
-            b.add_reserve(stock_cost()*0.25)
-        end
+        mod.rules.reward(b.add_reserve,stock_cost()*0.25)
+    end
+
+    function b.grant_counter(kind,points,extFrac)
+        local p=hosted();if p then return false end
+        if not mod.cfg.enabled then return false end
+        local pts=tonumber(points) or 0
+        if pts>0 then mod.rules.reward(b.add_reserve,pts) end
+        st.counter_rewards=(st.counter_rewards or 0)+1
+        b.state.last_counter_kind=kind
+        return true
     end
 
     function b.step(now)
         local dt=lastClock and math.max(0.0,math.min(mod.DEV.passive_max_step_seconds or 0.25,now-lastClock)) or 0.0
         lastClock=now
+        if hosted() then return end
         if not mod.cfg.enabled then return end
+        local h=mod.cache and mod.cache.hunter
+        if h then
+            local okT,inTent=pcall(function() return h:call("get_IsInAllTent") end)
+            if okT and type(inTent)=="boolean" then
+                b.in_tent=inTent
+            end
+        end
         local plugin=mod.active_plugin
         local pauseActive=b.paused or b.in_tent
         if plugin and plugin.should_pause_boost then
@@ -158,7 +190,7 @@ return function(mod)
                     if mod.same(sdk.to_managed_object(args[2]),mod.cache.hunter) then b.in_tent=true end
                 end,function(ret) return ret end)
             end
-            local exitM=mod.try_bind_method("app.HunterCharacter","exitTent")
+            local exitM=mod.try_bind_method("app.HunterCharacter","exitTent()") or mod.try_bind_method("app.HunterCharacter","exitTent")
             if exitM then
                 sdk.hook(exitM,function(args)
                     if mod.same(sdk.to_managed_object(args[2]),mod.cache.hunter) then b.in_tent=false end

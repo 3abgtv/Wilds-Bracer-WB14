@@ -30,12 +30,15 @@ return function(mod)
         local now=os.clock()
         run("sync_player",mod.sync_player)
         run("input",mod.input.update)
+        -- Disabled modules still need the falling edge of the global switch.
+        if mod.weapon_host then run("host.sync",mod.weapon_host.sync_all) end
         run("dodge_delay.step",mod.dodge_delay.step,now)
         run("motion_player.step",mod.motion_player.step)
         run("boost.step",mod.boost.step,now)
         if mod.cfg.enabled and mod.active_plugin and mod.active_plugin.on_tick then
             run("plugin.tick",mod.active_plugin.on_tick,mod,now)
         end
+        if mod.hud and mod.hud.step_snapshot then run("hud.snapshot",mod.hud.step_snapshot) end
         if mod.status_dirty then mod.save_status() end
     end
 
@@ -56,6 +59,8 @@ return function(mod)
             _G.WildsBracer_Instances[mod.GLOBAL_KEY]=nil
         end
         mod.teardown_active("shutdown")
+        if mod.weapon_host and mod.weapon_host.shutdown_all then mod.weapon_host.shutdown_all() end
+        if mod.vfx_sfx and mod.vfx_sfx.reset then mod.vfx_sfx.reset() end
         if mod.motion_player then mod.motion_player.stop("shutdown",false) end
         if mod.motion_banks then mod.motion_banks.detach_all() end
         if mod.hotkey then mod.hotkey.cancel() end

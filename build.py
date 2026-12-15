@@ -3,7 +3,7 @@
 Supports:
   python build.py --weapon wp10   -> WB14-Wp10-InsectGlaive-Fluffy.zip
   python build.py --all           -> WB14-AllWeapons-Fluffy.zip
-  python build.py                 -> builds all available targets (wp10 + all)
+  python build.py                 -> builds every registered standalone and all
 """
 from __future__ import annotations
 
@@ -18,16 +18,24 @@ WB14_ROOT = Path(__file__).resolve().parent
 SRC_DIR = WB14_ROOT / "src"
 ASSETS_DIR = WB14_ROOT / "assets"
 DIST_DIR = WB14_ROOT / "dist"
-HUD_DIR = WB14_ROOT.parent / "phase2" / "local" / "ui025000" / "hud"
+ENGINES_DIR = SRC_DIR / "weapons" / "engines"
+HUD_DIR = ASSETS_DIR / "hud" / "WB14_HUD"
+CB_HUD_DIR = ASSETS_DIR / "hud_cb" / "WB14_HUD_CB"
+FONTS_DIR = ASSETS_DIR / "fonts"
 
-VERSION = "0.9.5"
+VERSION = "1.1.1"
 
 CORE_MODULES = [
     "core/native.lua",
+    "core/d2d_guard.lua",
     "core/hotkey.lua",
     "core/config.lua",
     "core/motion_banks.lua",
+    "core/vfx_sfx.lua",
     "core/player.lua",
+    "core/combat_rules.lua",
+    "core/presentation.lua",
+    "core/weapon_host.lua",
     "core/command_result.lua",
     "core/input.lua",
     "core/dodge_delay.lua",
@@ -41,6 +49,29 @@ CORE_MODULES = [
 ]
 
 WEAPON_REGISTRY = {
+    "wp03": {
+        "code": "Wp03",
+        "module": "weapons/wp03_long_sword.lua",
+        "engine_src": ENGINES_DIR / "wp03_engine.lua",
+        "engine_dest": "reframework/autorun/wb14/wp03_engine.lua",
+        "asset_dir": ASSETS_DIR / "wp03",
+        "standalone_zip": "WB14-Wp03-LongSword-Fluffy.zip",
+        "standalone_script": "reframework/autorun/wb14_wp03_long_sword.lua",
+        "mod_name": "WB14 Long Sword Boost (Wp03)",
+        "description": "Wilds Bracer WB14 Wp03 Long Sword module. Requires REFramework (LooseFileLoader) + REFramework D2D.",
+    },
+    "wp09": {
+        "code": "Wp09",
+        "module": "weapons/wp09_charge_blade.lua",
+        "engine_src": ENGINES_DIR / "wp09_engine.lua",
+        "engine_dest": "reframework/autorun/wb14/wp09_engine.lua",
+        "asset_dir": ASSETS_DIR / "wp09",
+        "extra_dirs": [(CB_HUD_DIR, "reframework/images/WB14_HUD_CB")],
+        "standalone_zip": "WB14-Wp09-ChargeBlade-Fluffy.zip",
+        "standalone_script": "reframework/autorun/wb14_wp09_charge_blade.lua",
+        "mod_name": "WB14 Charge Blade Boost (Wp09)",
+        "description": "Wilds Bracer WB14 Wp09 Charge Blade module. Requires REFramework (LooseFileLoader) + REFramework D2D.",
+    },
     "wp10": {
         "code": "Wp10",
         "module": "weapons/wp10_insect_glaive.lua",
@@ -58,18 +89,13 @@ def sha256(b: bytes) -> str:
 
 
 def collect_hud_files() -> dict[str, bytes]:
-    assert HUD_DIR.is_dir(), f"Missing HUD sprites directory: {HUD_DIR}"
+    assert HUD_DIR.is_dir(), f"Missing shared HUD sprites directory: {HUD_DIR}"
     out = {}
-    cap = HUD_DIR / "cap.png"
-    assert cap.is_file(), f"Missing {cap}"
-    out["reframework/images/WB14/cap.png"] = cap.read_bytes()
-    for prefix, count in (("stock", 33), ("time", 33), ("pulse", 8)):
-        for i in range(count):
-            name = f"{prefix}{i}.png"
-            p = HUD_DIR / name
-            assert p.is_file(), f"Missing HUD sprite: {p}"
-            out[f"reframework/images/WB14/{name}"] = p.read_bytes()
-    assert len(out) == 75
+    for p in sorted(HUD_DIR.rglob("*.png")):
+        if p.is_file():
+            rel = p.relative_to(HUD_DIR).as_posix()
+            out[f"reframework/images/WB14_HUD/{rel}"] = p.read_bytes()
+    assert len(out) == 652, f"Expected 652 shared HUD PNGs, got {len(out)}"
     return out
 
 
@@ -82,9 +108,9 @@ def assemble_lua(weapon_keys: list[str], script_tag: str, global_key: str) -> st
         f"    GLOBAL_KEY='{global_key}',",
         f"    CONFIG_FILE='wb14_{script_tag}_config.json',",
         f"    STATUS_FILE='wb14_{script_tag}_status.json',",
-        "    cfg={enabled=true,language='zh',boost_hud=true,hud_scale=1.0,hud_x=0,hud_y=0,",
+        "    cfg={enabled=true,language='zh',boost_hud=true,hud_scale=0.85,hud_x=0.5,hud_y=0.875,hud_layout_v1=true,hud_layout_v2=true,",
         "        input_buffer=0.35,boost_key=0x47,driver_key=0x5A,reset_key=0x08,",
-        "        ui_toggle_key=0x77,ui_key_auto=true,ui_show_hint=true,ui_tab=1,",
+        "        ui_toggle_key=0x78,ui_key_auto=true,ui_key_v2=true,ui_show_hint=true,ui_tab=1,",
         "        dodge_delay_scope=1,dodge_delay_ms=60,",
         "        enable_driver_chord=true,enable_driver_hotkey=true,",
         "        pad_boost_preset=1,pad_driver_preset=1,weapon_keys={},",
@@ -117,14 +143,34 @@ def build_package(weapon_keys: list[str], zip_name: str, script_path: str, mod_n
     files[script_path] = lua_src.encode("utf-8")
     files["modinfo.ini"] = f"name={mod_name}\nversion={VERSION}\nauthor=WildsBracer\ndescription={desc}\n".encode("utf-8")
     files.update(collect_hud_files())
+    ttf = FONTS_DIR / "WB14UI-v1.ttf"
+    ofl = FONTS_DIR / "WB14UI-OFL.txt"
+    assert ttf.is_file() and ofl.is_file(), "Missing WB14UI font assets (run tools/build_ui_font.py)"
+    files["reframework/fonts/WB14UI-v1.ttf"] = ttf.read_bytes()
+    files["reframework/fonts/WB14UI-OFL.txt"] = ofl.read_bytes()
 
     for wk in weapon_keys:
-        adir = WEAPON_REGISTRY[wk]["asset_dir"]
+        wmeta = WEAPON_REGISTRY[wk]
+        if wmeta.get("engine_src"):
+            esrc = wmeta["engine_src"]
+            assert esrc.is_file(), f"Missing hosted engine script for {wk}: {esrc} (run tools/port_ref_weapons.py)"
+            payload = esrc.read_bytes()
+            assert b"function mod.wb14_pad(" in payload and b"wb14.rules.reward" in payload and b"wb14.rules.physical" in payload, "Regenerate hosted engines with tools/port_ref_weapons.py"
+            if wk=="wp03":
+                assert b"mod.wb14.rules.demo.wp03" in payload and b"mod.wb14.presentation.view" in payload, "Regenerate the DEMO host"
+            files[wmeta["engine_dest"]] = payload
+        adir = wmeta["asset_dir"]
         if adir.is_dir():
             for f in adir.rglob("*"):
                 if f.is_file():
                     rel = f.relative_to(adir).as_posix()
                     files[rel] = f.read_bytes()
+        for src_dir, dest_prefix in wmeta.get("extra_dirs", []):
+            assert src_dir.is_dir(), f"Missing extra asset dir for {wk}: {src_dir}"
+            for f in src_dir.rglob("*"):
+                if f.is_file():
+                    rel = f.relative_to(src_dir).as_posix()
+                    files[f"{dest_prefix.rstrip('/')}/{rel}"] = f.read_bytes()
 
     dest = DIST_DIR / zip_name
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as z:
