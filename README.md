@@ -4,13 +4,61 @@
 
 本版调整了 HUD 加载、护腕音效与特效、太刀镜头。拔刀二连斩整招基础耐力为 40。仅用于本地单人测试。
 
-[太刀 DEMO 倍率与表现移植进度](docs/DEMO_1.1.1.md)。下方 1.1.0 报告的伤害对照为旧版记录。
+## 安装与武器识别
 
-太刀、盾斧、操虫棍已接入共享底座。本版已通过离线测试，仍待实机验收。详见 [改造边界、伤害核对与测试步骤](docs/WB14_UNIFICATION.md)。请勿混装原作者太刀、盾斧或多个 WB14 包。
+统一包支持 **太刀、盾斧、操虫棍**。WB14 是面向 14 把武器的框架名，其余 11 把尚未接入。**武器设置页只显示当前手持武器的专属选项**，不会同时列出三把武器。请在单人训练场实际换到目标武器，再查看设置窗口中的当前武器名。
+
+1. 退出游戏。准备 REFramework 和 REFramework-D2D，启用 Loose File Loader。先停用旧版 WB14、单武器包和独立的太刀、盾斧增幅模组。
+2. 用 Fluffy Mod Manager 安装上方的 `WB14-AllWeapons-Fluffy.zip`。GitHub 自动生成的 Source code 压缩包不含完整运行资源。
+3. 从桌面重新启动游戏。进入场景，等本地猎人加载稳定后再打开设置。标题界面还在等待玩家，不能据此判断武器是否加载。D2D 未就绪时增幅条隐藏，原生面板等待超时后改用完整贴图。
+4. 更新后首次测试建议先关闭实验音效，确认动作与 HUD 正常后，再分别打开护腕和 HUD 的本次运行音效。
+
+## 三把武器的实现进度
+
+以下为 v1.1.4-test 已接入的代码和资源。离线检查覆盖模块加载和武器切换，尚未完成正式版实战验收。
+
+### 太刀 · wp03
+
+- 已接入拔刀二连斩、增幅纳刀【光芒】、居合【刹那】、抵消斩【一闪】与追击、无双连斩及疾走居合。二连斩成功发动时整招扣一次基础耐力，默认 40，保留游戏减耗效果。
+- 增幅下默认赤刃斩Ⅱ、Ⅲ加速 20%，气刃大回旋斩和赤刃旋转斩加速 10%。两组可分别关闭。赤刃斩Ⅰ不套用这些加速。
+- 新招按 [DEMO 动作值对照](docs/DEMO_1.1.1.md) 处理，未额外叠加作者强化倍率。待核对连续命中、动作打断、近墙运镜和护腕发光时机。
+
+### 盾斧 · wp09
+
+- 已接入剑、斧两种模式。剑模式包含增幅蓄力、单／双回旋、超高压属性斩、耗瓶与剑强化。满足耗瓶条件后可回复剑能量，仍需装填。
+- 斧模式包含增幅起手、防御反击、属性解放与高解／超解派生。已接入瓶数和回能显示、精准防御、相杀及解放斩加速选项。
+- 保留盾斧自己的伤害与瓶爆规则。待实测普通瓶和过充能瓶混用、蓄力打断、换武器后的回能计时，以及盾斧专用 HUD 与共享 HUD 的显示。
+
+### 操虫棍 · wp10
+
+- 使用统一入口内置插件和独立动作库，已接入增幅相杀大车轮、猎虫连斩、飞圆斩派生、输入缓冲和取消窗口。
+- 已接入部分空中动作加速及攻击倍率换算。多色精华和粉尘相关事件已有跟踪，实际采集、粉尘效果与伤害仍需逐项实测。
+- 待验证起跳、落地、受击取消和切换武器后的动作恢复。没有单独的 `wp10_engine.lua` 属于正常情况。
+
+## 看不到武器时
+
+| 现象 | 检查与恢复 |
+|---|---|
+| 只看到一把武器 | 关闭设置，实际切换当前使用的武器，再查看当前武器名和武器页。只更换备用栏不会切换页面。 |
+| 太刀或盾斧没有专属功能 | 检查游戏目录下的 `reframework/autorun/wb14/wp03_engine.lua` 和 `wp09_engine.lua`，以及 `natives/stm/ls_boost/` 和 `natives/stm/cb_boost/`。只有入口脚本也可能显示武器名。 |
+| 操虫棍没有动作 | 检查 `reframework/autorun/wb14_all_weapons_boost.lua` 和 `natives/stm/wb_boost/wp10/` 下的动作库与动作列表。 |
+| 热重载后太刀、盾斧失效 | 离线复现过同一 Lua 环境保留旧模块缓存时两个引擎均加载失败。完整退出游戏，确认只启用一个统一包，再重新启动。 |
+| 仍未恢复 | 核对版本、模组总开关和前置。记录当前武器、操作步骤、设置页及诊断页截图。查看 `reframework/data/wb14_all_status.json` 的版本和启动阶段。进入场景后，`weapon_host.mounted` 正常为 2，`load_errors` 为 0。操虫棍内置，不计入这两个外部引擎。 |
+
+## 卸载、保留设置与回滚
+
+先退出游戏。需要保留设置时，备份游戏目录 `reframework/data/` 下的 `wb14_all_config.json`、`mhwilds_long_sword_boost.json`、`mhwilds_charge_blade_offset.json`（如存在）。
+
+- **Fluffy 安装**：在管理器里停用 WB14 统一包，确认卸载完成后再移除下载包。回滚时先停用新版，再启用之前备份的版本。
+- **项目脚本安装**：仅在本机仍保有对应的 `dist/wb14_local_installed.json` 时，从该项目目录运行 `python -B tools/stage_local.py --uninstall`。脚本按清单移除文件，如其他模组后来覆盖了同一路径，先备份并核对。
+- **手动解压安装**：用安装时的原 ZIP 对照相对路径。先将仅属于 WB14 且内容未变的文件移到游戏目录外，重名文件从安装前备份还原。不要整目录删除 `natives`、`reframework`、共享字体或贴图。
+- **仅重置设置**：退出游戏后将以上配置文件移到备份目录，下次启动会使用默认值。太刀、盾斧独立版本可能共用配置，切回独立版时请还原原配置。
+
+卸载后重新启动，确认 WB14 设置入口消失。无需操作 Steam 存档，也无需卸载其他模组使用的 REFramework、D2D 或 Loose File Loader。
 
 ## 默认键位与独立设置窗口 / Controls & Standalone UI
 
-默认键位对齐 Ascendance Beta 习惯，进游戏会自动扫描 `app.GameInputManager` 并选择一个**未被游戏与 WB14 占用的空闲快捷键**（默认从 `F9 起，实际以 HUD 为准` 挑选，并在 HUD 旁显示 `[热键] UI`），直接按下即可独立唤起 **多标签设置窗口**（也可在 `Insert -> Script Generated UI` 点击打开），支持实时改键、开关组合键、切换手柄预设与一键重新扫描（自动保存至 `wb14_<tag>_config.json`）：
+默认键位对齐 Ascendance Beta 习惯，进游戏会自动扫描 `app.GameInputManager` 并选择一个**未被游戏与 WB14 占用的空闲快捷键**（默认从 `F9` 起，实际以 HUD 为准 挑选，并在 HUD 旁显示 `[热键] UI`），直接按下即可独立唤起 **多标签设置窗口**（也可在 `Insert -> Script Generated UI` 点击打开），支持实时改键、开关组合键、切换手柄预设与一键重新扫描（自动保存至 `wb14_<tag>_config.json`）：
 
 | 功能 | 键鼠默认 | 手柄默认 |
 |---|---|---|
@@ -29,7 +77,7 @@ wb14/
 │   ├── core/            # native helpers, hotkey rebinding, JSON config, motion_banks, player, command_result, input
 │   ├── boost/           # shared 3-stock / 25s timer / Focus & Power Prolonger / tent & mount pause state machine
 │   ├── combat/          # safe shallow-cloned makeActualAttackParam multiplier & Offset/Parry controller
-│   ├── ui/              # ZH/EN locales, 75-sprite D2D HUD + fallback renderer, REFramework ImGui menu
+│   ├── ui/              # ZH/EN locales, native HUD + D2D artwork, REFramework ImGui menu
 │   ├── weapons/         # L2 weapon plugins (wp03, wp09, wp10)
 │   └── lifecycle.lua    # runtime hook & tick wiring
 ├── tools/
