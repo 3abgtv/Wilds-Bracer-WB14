@@ -1,7 +1,7 @@
 -- MODULE ui/hud
 do
 local initialize=(function()
--- Unified 652-sprite D2D Boost Gauge HUD (author visual style, default scale 0.75) + primitive fallback.
+-- Unified 652-sprite D2D Boost Gauge HUD (author visual style, default scale 0.75).
 return function(mod)
     local hud={
         bank={},fonts={},
@@ -22,7 +22,7 @@ return function(mod)
         shown_reserve=0,shown_time=0,
     }
     mod.hud=hud
-    mod.stats.hud={renderer="fallback",ready=false,state="pending",resources=0,images_loaded=0,fonts_loaded=0,calls=0}
+    mod.stats.hud={renderer="hidden",ready=false,state="pending",resources=0,images_loaded=0,fonts_loaded=0,calls=0}
 
     local PREFIX="WB14_HUD/"
     local FILL_SECONDS,REJECT_SECONDS,EXPIRY_SECONDS=0.35,0.6,0.6
@@ -68,10 +68,17 @@ return function(mod)
         return math.min(8,1+math.floor((1-left/duration)*8))
     end
 
+    -- A registered callback is not a usable surface. Require one completed
+    -- frame before any consumer, including the managed prefab, may load.
+    function hud.surface_ready()
+        return mod.alive and hud.live==true and hud.api==d2d and not hud.d2d_failed
+    end
     function hud.visible()
+        if not hud.surface_ready() then return false end
         local p=mod.active_plugin
         if not (mod.alive and mod.cfg.enabled and mod.cfg.boost_hud~=false and p) then return false end
         if p.uses_hosted_hud then return false end
+        if mod.native_hud and mod.native_hud.reserves_main() then return false end
         return true
     end
 
@@ -149,15 +156,16 @@ return function(mod)
     end
 
     local function fail_d2d(err)
+        hud.live=false;hud.initialized=false
         hud.loading=nil;hud.ready=false;hud.d2d_ok=false;hud.error=tostring(err)
         hud.bank={};hud.fonts={}
-        mod.stats.hud.ready=false;mod.stats.hud.renderer="fallback";mod.stats.hud.state="failed";mod.stats.hud.error=hud.error
+        mod.stats.hud.ready=false;mod.stats.hud.renderer="hidden";mod.stats.hud.state="failed";mod.stats.hud.error=hud.error
     end
 
     local function init_impl()
         hud.ready=false;hud.d2d_ok=false;hud.bank={};hud.fonts={}
         local st=mod.stats.hud
-        st.ready=false;st.renderer="fallback";st.state="loading";st.images_loaded=0;st.fonts_loaded=0;st.resources=0
+        st.ready=false;st.renderer="hidden";st.state="loading";st.images_loaded=0;st.fonts_loaded=0;st.resources=0
         local files={}
         local function load(n) files[#files+1]=n end
         for _,name in ipairs({"frame","core_cool","core_warm","core_dark","mouse_left","mouse_right"}) do load(name) end
@@ -172,6 +180,7 @@ return function(mod)
             for _,name in ipairs(fx[kind]) do load(name) end
         end
         hud.loading={files=files,bank={},fonts={}}
+        hud.initialized=true
     end
 
     local function load_step()
@@ -310,12 +319,20 @@ return function(mod)
     function hud.install()
         if hud.registered then return true end
         if d2d and d2d.register and d2d.Image and d2d.Image.new and d2d.Font and d2d.Font.new then
-            hud.registered=true
+            hud.registered=true;hud.api=d2d
             local guard=mod.d2d_guard
             local ok,err=pcall(d2d.register,function()
+                hud.live=false;hud.initialized=false;hud.warm=false
                 if guard and guard.run then guard.run(hud,init_impl,fail_d2d)
                 else local g,e=pcall(init_impl); if not g then fail_d2d(e) end end
             end,function()
+                if not hud.initialized or not mod.alive or hud.api~=d2d then return end
+                local valid,w,h=pcall(d2d.surface_size)
+                if not valid or type(w)~="number" or type(h)~="number" or not(w>0 and h>0) then
+                    hud.warm=false;hud.live=false;return
+                end
+                if not hud.warm then hud.warm=true;return end
+                hud.live=true
                 if guard and guard.run then guard.run(hud,paint_d2d,fail_d2d)
                 else local g,e=pcall(paint_d2d); if not g then fail_d2d(e) end end
             end)
@@ -328,18 +345,7 @@ return function(mod)
     end
 
     function hud.draw_fallback()
-        if not hud.visible() then return end
-        if hud.d2d_ok and hud.ready then return end
-        if not (draw and draw.filled_rect and draw.text) then return end
-        local b=mod.boost.state
-        local tag=mod.active_plugin.short_tag or "WB14"
-        draw.filled_rect(24,220,248,56,0xAA161618)
-        draw.text(string.format("[%s] Reserve: %.0f/300",tag,b.reserve or 0),34,230,0xFFFFFFFF)
-        local bName=mod.hotkey and mod.hotkey.name(mod.hotkey.get("boost_key",mod.active_plugin.id),mod.hotkey.defaults.boost_key) or "G"
-        local uName=mod.hotkey and mod.hotkey.name(mod.hotkey.get("ui_toggle_key"),mod.hotkey.defaults.ui_toggle_key) or "F8"
-        local statusTxt=b.phase=="active" and string.format("BOOST: %.1fs",b.remaining or 0) or ("INACTIVE ("..bName..")")
-        if mod.cfg.ui_show_hint~=false then statusTxt=statusTxt.." | ["..uName.."] UI" end
-        draw.text(statusTxt,34,250,b.phase=="active" and 0xFF66FFAA or 0xFFCCCCCC)
+        if not hud.registered and d2d and d2d.register then hud.install() end
     end
 
     function hud.reset_position()

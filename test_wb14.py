@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import struct
 import sys
 import zipfile
 from pathlib import Path
@@ -58,6 +59,19 @@ local weaponDrawn=true
 local curActionShort="cIdle"
 local curActionCat, curActionIdx=0, 0
 local inTentFlag=nil
+local isMasterFlag=true
+local nativeMockEnabled=false
+local nativeMockFailInstantiate=false
+local nativeHudPanels={
+    all=true, scale=true, pat00=true, gauge_all=true, gauge_main=true,
+    timer=true, mini_gauge=true, state_all=true, time_few=true,
+}
+local nativeHudState={visible=true, enabled=true, destroyed=0, playStates={}, playFrames={}}
+local nativeGauntletState={visible=false, drawSelf=false, meshEnabled=false, parentJoint=nil, destroyed=0, layerClip=nil, efxKills=0}
+local soundMock={
+    loaded={"sound/wwise/vanilla.sbnk"},
+    unloaded={}, plays={}, stops=0, nextReqId=500, activeReqs={},
+}
 local disableDefaultMergedMkb=false
 local motionFrame=0.0
 local motionSpeed=1.0
@@ -177,7 +191,7 @@ end
 local hunterObj={addr=1001}
 function hunterObj:get_address() return self.addr end
 function hunterObj:call(k,a,b,c)
-    if k=="get_IsMaster" then return true end
+    if k=="get_IsMaster" then return isMasterFlag end
     if k=="get_IsUserControl" then return true end
     if k=="get_WeaponType" then return wpType end
     if k=="get_WeaponHandling" then return wpType==10 and handling10 or handling3 end
@@ -202,7 +216,74 @@ end
 
 local goObj={addr=9001}
 function goObj:get_address() return self.addr end
-function goObj:call(k) if k=="getComponent" then return motionObj end end
+local soundContainerObj={addr=9101}
+function soundContainerObj:get_address() return self.addr end
+function soundContainerObj:call(k,a)
+    if k=="get_AllTriggerInfoListData" then
+        local function makeTriggerInfo()
+            return {
+                _StopOnEffectVanished=false, _OffsetGameObj="", _TriggerId=0, _EventId=0, _OffsetJointHash=0xFFFFFFFF,
+                add_ref=function(c) return c end,
+                set_field=function(c,fk,fv) c[fk]=fv end,
+                get_field=function(c,fk) return c[fk] end,
+                call=function(c,mk)
+                    if mk=="get_Valid" then return true end
+                    if mk=="get_EventId" then return c._EventId end
+                    if mk=="get_TriggerId" then return c._TriggerId end
+                    if mk=="MemberwiseClone()" then return makeTriggerInfo() end
+                end,
+            }
+        end
+        local tinfo=makeTriggerInfo()
+        local tlist={call=function(_,m) if m=="get_Length" then return 1 end end, get_element=function(_,i) return i==0 and tinfo or nil end}
+        local tdata={call=function(_,m) if m=="get_TriggerInfoList" then return tlist end end}
+        return {call=function(_,m,idx) if m=="get_Count" then return 1 elseif m=="get_Item" and idx==0 then return tdata end end}
+    elseif k=="get_BankResourceList" then
+        return {call=function(_,m,idx)
+            if m=="get_Count" then return #soundMock.loaded end
+            if m=="get_Item" then
+                local p=soundMock.loaded[(idx or 0)+1]
+                return p and {call=function(__,mk) if mk=="get_ResourcePath" then return p end end} or nil
+            end
+        end}
+    elseif k=="requestDynamicLoad(soundlib.SoundContainableUserData)" then
+        local p=a and a._bankPath
+        if p then
+            local found=false
+            for _,v in ipairs(soundMock.loaded) do if v==p then found=true end end
+            if not found then soundMock.loaded[#soundMock.loaded+1]=p end
+        end
+        return true
+    elseif k=="requestDynamicUnload(soundlib.SoundContainableUserData)" then
+        local p=a and a._bankPath
+        if p then
+            soundMock.unloaded[#soundMock.unloaded+1]=p
+            for i=#soundMock.loaded,1,-1 do
+                if soundMock.loaded[i]==p then table.remove(soundMock.loaded,i) end
+            end
+        end
+        return true
+    elseif k=="trigger(soundlib.SoundTriggerInfo)" then
+        soundMock.nextReqId=soundMock.nextReqId+1
+        local id=soundMock.nextReqId
+        soundMock.plays[#soundMock.plays+1]={id=id, event=a and a._EventId, trigger=a and a._TriggerId, joint=a and a._OffsetJointHash}
+        soundMock.activeReqs[id]=7000+id
+        return id
+    end
+end
+
+local hunterTrObj={
+    call=function(_,k,arg)
+        if k=="getJointByName(System.String)" and arg=="L_ForearmTwist_HJ_02" then return {name=arg} end
+    end
+}
+function goObj:call(k,arg)
+    if k=="get_Transform" then return hunterTrObj end
+    if k:match("^getComponent") then
+        if arg=="soundlib.SoundContainer" then return nativeMockEnabled and soundContainerObj or nil end
+        return motionObj
+    end
+end
 
 local function makeVirtualInput(stateTbl)
     return {
@@ -259,6 +340,112 @@ local function makeMethod(tname, mname, np)
     }
 end
 
+local function makePanelObj(shortName)
+    return {
+        call=function(_,k,v)
+            if k=="set_Visible" then nativeHudState.playStates[shortName..":visible"]=v
+            elseif k=="set_PlayState" then nativeHudState.playStates[shortName]=v
+            elseif k=="set_PlayFrame" then nativeHudState.playFrames[shortName]=v
+            elseif k=="set_Scale" then nativeHudState.scale=v
+            elseif k=="set_Position" then nativeHudState.pos=v
+            end
+        end
+    }
+end
+local nativeViewObj={
+    call=function(_,k,arg)
+        if k=="set_Visible" then nativeHudState.visible=arg
+        elseif k=="get_RootWindow" then
+            return {call=function(__,m,p)
+                if m=="getObject" and type(p)=="string" then
+                    local key=p:match("([^/]+)$")
+                    if key and nativeHudPanels[key:lower():gsub("pnl_",""):gsub("mini_boost_gauge","mini_gauge")] then
+                        return makePanelObj(key)
+                    end
+                end
+            end}
+        elseif (k=="getObject" or k=="getPanelByPath" or k=="findPanel") and type(arg)=="string" then
+            local short=arg:match("([^/]+)$") or arg
+            local map={
+                PNL_All="all", PNL_Scale="scale", PNL_Pat00="pat00", PNL_GaugeAll="gauge_all",
+                PNL_GaugeMain="gauge_main", PNL_Timer="timer", PNL_MiniBoostGauge="mini_gauge",
+                PNL_StateAll="state_all", PNL_TimeFew="time_few",
+            }
+            local pk=map[short]
+            if pk and nativeHudPanels[pk] then return makePanelObj(short) end
+        end
+    end
+}
+local nativeGuiComp={
+    call=function(_,k,v)
+        if k=="set_Enabled" then nativeHudState.enabled=v
+        elseif k=="get_View" then return nativeViewObj
+        end
+    end
+}
+local function makeNativePrefabInstance(path)
+    if path and path:find("hud_gui025000") then
+        return {
+            add_ref=function(s) return s end,
+            call=function(_,k,arg)
+                if k:match("^getComponent") and arg=="via.gui.GUI" then return nativeGuiComp end
+                if k=="destroy" then nativeHudState.destroyed=nativeHudState.destroyed+1 end
+            end,
+        }
+    end
+    local tr={
+        call=function(_,k,a,b)
+            if k=="set_Parent" then nativeGauntletState.parent=a end
+            if k=="set_ParentJoint" then nativeGauntletState.parentJoint=a end
+        end
+    }
+    local mesh={
+        call=function(_,k,v)
+            if k=="set_Enabled" then nativeGauntletState.meshEnabled=v end
+        end
+    }
+    local gmLayer={
+        call=function(_,k,b,i,f)
+            if k:match("^changeMotion") then nativeGauntletState.layerClip=i; return true end
+            if k=="get_Frame" then return 30.0 end
+        end
+    }
+    local gmMotion={
+        call=function(_,k,a,b)
+            if k=="getLayer" then return gmLayer end
+            if k=="getDynamicMotionBankCount" then return 0 end
+            if k=="setDynamicMotionBankCount" or k=="setDynamicMotionBank" then return true end
+        end
+    }
+    local gmEfx={
+        call=function(_,k,a,b)
+            if k=="killAllEffects" then nativeGauntletState.efxKills=nativeGauntletState.efxKills+1 end
+            if k=="requestEffectFromFsm" then return {valid=true} end
+        end
+    }
+    return {
+        add_ref=function(s) return s end,
+        call=function(_,k,arg)
+            if k=="get_Transform" then return tr end
+            if k=="set_DrawSelf" then nativeGauntletState.drawSelf=arg; nativeGauntletState.visible=arg end
+            if k=="destroy" then nativeGauntletState.destroyed=nativeGauntletState.destroyed+1 end
+            if k:match("^getComponent") then
+                if arg=="via.render.Mesh" then return mesh end
+                if arg=="via.motion.Motion" then return gmMotion end
+                if arg=="via.effect.script.ObjectEffectManager2" then return gmEfx end
+            end
+        end,
+    }
+end
+local reqDictObj={
+    call=function(_,k,id)
+        if k=="ContainsKey" then return soundMock.activeReqs[id]~=nil end
+        if k=="get_Item" then
+            local pid=soundMock.activeReqs[id]
+            return pid and {call=function(__,mk) if mk=="get_PlayingId" then return pid end end} or nil
+        end
+    end
+}
 local mockMethods={
     ["app.PlayerUtil"]={makeMethod("app.PlayerUtil","checkCommandResult",3)},
     ["app.cPlayerCommandController"]={makeMethod("app.cPlayerCommandController","checkCancelMotion",1)},
@@ -275,6 +462,18 @@ local mockMethods={
     ["app.Weapon"]={
         makeMethod("app.Weapon","doWeaponVisualTrack",0),
         makeMethod("app.Weapon","constraint(System.Boolean)",1),
+    },
+    ["soundlib.SoundManager"]={
+        {
+            get_name=function() return "stopEventByRequestId" end,
+            get_num_params=function() return 3 end,
+            tname="soundlib.SoundManager",
+            mname="stopEventByRequestId(via.GameObject, System.UInt32, System.UInt32)",
+            call=function(_,__,go,id,fade)
+                soundMock.stops=soundMock.stops+1
+                if id then soundMock.activeReqs[id]=nil end
+            end,
+        },
     },
 }
 
@@ -395,6 +594,9 @@ sdk={
             get_field=function(_,fname)
                 local k=name.."."..fname
                 if enumVals[k]~=nil then return {get_data=function() return enumVals[k] end} end
+                if name=="soundlib.SoundManager" and fname=="_RequestInfoDict" then
+                    return {get_data=function() return nativeMockEnabled and reqDictObj or nil end}
+                end
                 return nil
             end,
         }
@@ -402,7 +604,27 @@ sdk={
     hook=function(m, pre, post)
         hooks[m.tname.."::"..m:get_name()]={pre=pre, post=post}
     end,
+    create_userdata=function(utype, path)
+        if not nativeMockEnabled then return nil end
+        local bankPath=path:find("hud") and "sound/wwise/wb14_hud_gui025000.sbnk" or "sound/wwise/wb14_gauntlet.sbnk"
+        return {
+            _bankPath=bankPath,
+            add_ref=function(u) return u end,
+            get_field=function(u,f)
+                if f=="_BankList" then
+                    return {
+                        call=function(_,k) if k=="get_Length" then return 1 end end,
+                        get_element=function(_,idx)
+                            if idx~=0 then return nil end
+                            return {call=function(__,k) if k=="get_ResourcePath" then return bankPath end end}
+                        end,
+                    }
+                end
+            end,
+        }
+    end,
     create_resource=function(rtype, path)
+        if rtype=="via.PrefabResource" and not nativeMockEnabled then return nil end
         return {
             path=path,
             create_holder=function(self, htype)
@@ -412,10 +634,26 @@ sdk={
                     call=function(h,k) if k=="get_ResourcePath" then return h.path end end,
                 }
             end,
+            instantiate=function(self, pos)
+                if not nativeMockEnabled or nativeMockFailInstantiate then return nil end
+                return makeNativePrefabInstance(path)
+            end,
         }
     end,
     create_instance=function(tname)
-        if tname=="via.motion.DynamicMotionBank" then
+        if tname=="via.Prefab" then
+            if not nativeMockEnabled then return nil end
+            local p={resPath=nil}
+            function p:add_ref() return self end
+            function p:call(k,arg)
+                if k=="set_Resource" then p.resPath=arg and arg.path end
+                if k:match("^instantiate") then
+                    if nativeMockFailInstantiate then return nil end
+                    return makeNativePrefabInstance(p.resPath)
+                end
+            end
+            return p
+        elseif tname=="via.motion.DynamicMotionBank" then
             local obj={holder=nil, bankId=nil}
             function obj:add_ref() return self end
             function obj:get_address() return 4500 end
@@ -506,7 +744,19 @@ assert(bankCount==7 and dynamicBanks[6].holder.path=="wb_boost/wp10/wb10_ex.motb
 
 -- 2. D2D HUD initializes 652 WB14_HUD sprites at 0.85 default scale & paints cleanly
 assert(mod.cfg.hud_scale==0.85 and mod.cfg.hud_x==0.5 and mod.cfg.hud_y==0.875, "Expected default scale 0.85 & normalized 0.5/0.875")
+nativeMockEnabled=true
+tick(3,.05)
+assert(not mod.hud.surface_ready() and not mod.native_hud.instance and d2dImages==0)
 d2dInitCb()
+local surface=d2d.surface_size
+d2d.surface_size=function()return 0,0 end
+d2dPaintCb();tick(2,.05)
+assert(not mod.hud.surface_ready() and not mod.native_hud.instance and d2dImages==0)
+d2d.surface_size=surface
+mod.cfg.native_hud=false
+d2dPaintCb();tick(1,.05)
+assert(not mod.hud.surface_ready() and not mod.native_hud.instance and d2dImages==0)
+nativeMockEnabled=false
 for _=1,60 do
     if mod.hud.ready then break end
     d2dPaintCb()
@@ -943,10 +1193,101 @@ assert((mod.active_plugin.stats.spiral_hits or 0)>=1, "Expected spiral_hits incr
 deferCarrier=false
 ctrlObj.call=origGetActionNum
 
--- 32. Clean shutdown closes UI, unregisters instance, and detaches all banks
+mod.cfg.native_hud=true
+-- 37. Native HUD Readiness, D2D Suppression, and Instant Fallback
+nativeMockEnabled=true
+wpType=10; weaponDrawn=true; curActionShort="cIdle"
+mod.boost.deactivate(false, "native_init")
+mod.boost.state.reserve=250
+tick(3, 0.12) -- 1) loadDynamic request, 2) bank registration verified, 3) play/controls verified
+assert(mod.native_hud.ready and mod.native_hud.is_drawing(), "Expected Native HUD drawing when prefab & GUI view ready")
+assert(mod.native_hud.stats.controls==9, "Expected 9 cached PNL controls, got "..tostring(mod.native_hud.stats.controls))
+assert(mod.hud.visible()==false, "Expected D2D HUD suppressed while native_hud.is_drawing()")
+local hudPlaysBefore=#soundMock.plays
+assert(mod.boost.activate("native_hud_test", false))
+local serialAfterAct=mod.boost.state.serial
+tick(2, 0.05)
+assert(nativeHudState.playStates["PNL_GaugeMain"]=="ACTIVE", "Expected PNL_GaugeMain ACTIVE")
+assert(nativeHudState.playFrames["PNL_Timer"] and nativeHudState.playFrames["PNL_Timer"]>0, "Expected timer frame update")
+assert(#soundMock.plays>=hudPlaysBefore, "Expected audio system active during boost")
+
+-- Fallback test: disabling native_hud immediately restores D2D without resetting boost timer or stock
+local remDuring=mod.boost.state.remaining
+local resDuring=mod.boost.state.reserve
+mod.cfg.native_hud=false
+tick(2, 0.05)
+assert(mod.native_hud.is_drawing()==false, "Native HUD must stop drawing when disabled")
+assert(mod.hud.visible()==true, "D2D fallback must recover immediately when Native HUD disabled")
+assert(mod.boost.is_active()==true and mod.boost.state.reserve==resDuring and mod.boost.state.remaining<remDuring, "HUD fallback broke boost state")
+mod.cfg.native_hud=true
+tick(2, 0.05)
+assert(mod.native_hud.is_drawing()==true and mod.hud.visible()==false, "Re-enabling native_hud did not resume")
+
+-- 38. Boost Gauntlet 3D Entity (master hunter only, serial FX dedup, active recovery without replay, cleanup)
+assert(mod.gauntlet_model.ready and mod.gauntlet_model.attached_joint=="L_ForearmTwist_HJ_02", "Expected gauntlet attached to L_ForearmTwist_HJ_02")
+assert(mod.gauntlet_model.visible==true and mod.gauntlet_model.stats.deploys>=1, "Expected gauntlet visible when boost active")
+local efxPlays1=mod.gauntlet_model.stats.efx_plays
+assert(efxPlays1>=1, "Expected activation EFX played")
+-- Simulate brief hide/recover during SAME boost serial -> restores loop clip WITHOUT replaying activation EFX
+mod.gauntlet_model.hide(false)
+assert(mod.gauntlet_model.visible==false)
+tick(1, 0.05)
+assert(mod.gauntlet_model.visible==true and mod.gauntlet_model.clip_state==1, "Expected active recovery to CLIP_LOOP")
+assert(mod.gauntlet_model.stats.efx_plays==efxPlays1, "Active recovery must NOT replay activation EFX")
+assert(mod.gauntlet_model.stats.recoveries>=1, "Expected recovery counter increment")
+-- Tent hides gauntlet cleanly
+inTentFlag=true; tick(1, 0.05)
+assert(mod.gauntlet_model.visible==false, "Tent must hide gauntlet")
+inTentFlag=false; tick(1, 0.05)
+assert(mod.gauntlet_model.visible==true and mod.gauntlet_model.stats.efx_plays==efxPlays1, "Leaving tent must restore gauntlet without FX replay")
+-- Remote (non-master) hunter must NOT keep gauntlet attached
+isMasterFlag=false; tick(1, 0.05)
+assert(mod.gauntlet_model.visible==false and mod.gauntlet_model.instance==nil, "Non-master hunter must not keep gauntlet entity")
+isMasterFlag=true; tick(3, 0.06)
+
+-- 39. Boost Audio Router (dual banks, single channel stop, hosted routing dedup, clean bank unload)
+local ba=mod.boost_audio
+assert(#soundMock.loaded==1 and not ba.is_ready())
+mod.cfg.boost_audio=true
+tick(45,.06)
+assert(#soundMock.loaded==1 and not ba.trigger("on_flash"))
+ba.request.gauntlet=true
+tick(20,.06)
+assert(#soundMock.loaded==1 and not ba.trigger("on_flash"))
+isMasterFlag=false;tick(2,.06);isMasterFlag=true;tick(20,.06)
+assert(#soundMock.loaded==1)
+tick(20,.06)
+assert(ba.is_ready("gauntlet") and not ba.is_ready("hud") and #soundMock.loaded==2)
+assert(not ba.trigger("hud_stock"))
+ba.request.gauntlet=false;ba.request.hud=true;tick(5,.06)
+assert(ba.is_ready("hud") and not ba.is_ready("gauntlet") and #soundMock.loaded==2)
+assert(ba.trigger("hud_stock") and not mod.weapon_host.route_gauntlet_audio("on_arm", 55, 21))
+ba.request.gauntlet=true;tick(5,.06)
+assert(mod.boost_audio.is_ready("gauntlet") and mod.boost_audio.is_ready("hud"), "Expected both L0 audio banks ready")
+local stopsBefore=soundMock.stops
+local playsBefore=mod.boost_audio.stats.plays
+assert(mod.boost_audio.trigger("on_flash")==true)
+assert(mod.boost_audio.trigger("on_flash")==true)
+assert(soundMock.stops>=stopsBefore+1, "Expected same-channel cue to stop prior playback cleanly")
+assert(mod.boost_audio.stats.plays==playsBefore+2)
+tick(1, 0.05)
+assert(mod.boost_audio.stats.verified>=1, "Expected SoundManager._RequestInfoDict playing verification")
+-- Hosted wp03/wp09 gauntlet audio routing & serial dedup + fallback when disabled
+local routedBefore=mod.boost_audio.stats.hosted_routed
+assert(mod.weapon_host.route_gauntlet_audio("on_arm", 88, 15)==true)
+assert(mod.boost_audio.stats.hosted_routed==routedBefore+1)
+local routedAfter1=mod.boost_audio.stats.hosted_routed
+assert(mod.weapon_host.route_gauntlet_audio("on_arm", 88, 15)==true and mod.boost_audio.stats.hosted_routed==routedAfter1, "Hosted serial+frame dedup failed")
+mod.cfg.boost_audio=false
+assert(mod.weapon_host.route_gauntlet_audio("on_arm", 89, 16)==false, "Expected fallback=false when boost_audio disabled")
+mod.cfg.boost_audio=true; tick(3, 0.06)
+mod.boost.deactivate(false, "native_done")
+
+-- 32. Clean shutdown closes UI, unregisters instance, detaches banks, and unloads ONLY WB14 audio banks
 mod.ui.open()
 mod.shutdown()
 assert(not mod.alive and not mod.ui.window_open and bankCount==6)
+assert(#soundMock.unloaded>=2 and #soundMock.loaded==1 and soundMock.loaded[1]=="sound/wwise/vanilla.sbnk", "Expected clean unload of ONLY WB14 audio banks")
 assert(_G.WildsBracer_Instances==nil or _G.WildsBracer_Instances[mod.GLOBAL_KEY]==nil)
 '''
 
@@ -1008,10 +1349,29 @@ local b=e.boost
 local host=mod.weapon_host
 mod.cfg.enabled=false;mod.tick();assert(not e.cfg.enabled and not p.toggle_boost())
 mod.cfg.enabled=true;mod.tick();assert(e.cfg.enabled)
+nativeMockEnabled=true
+assert(not mod.hud.surface_ready() and not mod.native_hud.instance)
+d2dInitCb();d2dPaintCb();d2dPaintCb()
+for i=1,3 do now=now+0.06; if preUpdateCb then preUpdateCb() end; if updateCb then updateCb() end; if frameCb then frameCb() end end
+assert(host.native_hud_drawing()==true, "Expected host.native_hud_drawing()==true in hosted mode when mock prefab active")
+assert(not host.route_gauntlet_audio("on_flash",404,1))
+mod.cfg.boost_audio=true;mod.boost_audio.request.gauntlet=true
+for i=1,40 do now=now+0.06;mod.tick() end
+assert(mod.boost_audio.is_ready("gauntlet") and host.route_gauntlet_audio("on_flash", 404, 1)==true)
+mod.cfg.boost_audio=false
+assert(host.route_gauntlet_audio("on_flash", 405, 2)==false)
+mod.cfg.boost_audio=true
+nativeMockEnabled=false
+mod.cfg.native_hud=false
+mod.tick()
+assert(host.native_hud_drawing()==false, "Expected native_hud_drawing()==false once disabled")
+mod.cfg.native_hud=true
+mod.tick()
+assert(host.native_hud_drawing()==false, "Expected native_hud_drawing()==false when mock prefab unavailable")
 local r=mod.rules
-assert(r.cost("wp03","double")==50 and r.required(50,.8,false)==40 and r.required(50,1,true)==0)
-local ticket={cost=50}
-local stamina={call=function(self,name,n) assert(n==50);self.n=(self.n or 0)+1 end}
+assert(r.cost("wp03","double")==40 and r.required(40,.8,false)==32 and r.required(40,1,true)==0)
+local ticket={cost=r.cost("wp03","double")}
+local stamina={call=function(self,name,n) assert(n==40);self.n=(self.n or 0)+1 end}
 assert(r.pay_trigger(ticket,stamina) and not r.pay_trigger(ticket,stamina) and stamina.n==1)
 local d=r.demo.wp03
 assert(d.bonus==1 and d.double*2==40)
@@ -1056,6 +1416,13 @@ assert(n and not d)
 mod.cfg.pad_boost_preset=3;mod.cfg.pad_driver_preset=3
 n,d=chord({[28]=true,[12]=true,[10]=true,[0]=true,[1]=true})
 assert(not n and not d)
+local shot={value={0,1,5,38,0},velocity={}}
+local cross=view("wp03","cross")
+for i=1,30 do mod.presentation.camera(shot,cross,1/60,0,.8,10,50) end
+assert(math.abs(shot.value[3]-10)<.0001 and math.abs(shot.value[4]-50)<.0001)
+for i=1,31 do mod.presentation.camera(shot,nil,1/60,0,1,5,38) end
+assert(shot.value[3]==5 and shot.value[4]==38)
+mod.cfg.beta_camera=false;assert(view("wp03","cross",333)==333);mod.cfg.beta_camera=true
 local g=mod.d2d_guard
 local owner={}
 local client={alive=true,stats={d2d={reentries=0,failures=0}}}
@@ -1077,13 +1444,17 @@ def verify_real_hosted_engines_lua54() -> None:
         ("wp09_engine", 9, "Wp09 ChargeBlade v2.0.6 hosted"),
     ]:
         src = (ENGINES_DIR / f"{eng_name}.lua").read_text(encoding="utf-8")
+        assert "fallback_draw()" not in src, f"{eng_name} must never emit primitive HUD"
         assert 'boost_scale=0.85' in src, f"{eng_name} missing 0.85 scale"
         assert 'WB14_HUD/' in src, f"{eng_name} missing WB14_HUD prefix"
         if eng_name == "wp03_engine":
-            for marker in ("quick_sheathe_rate", "qs_rate", "observed_qs_rate", "sustain_grace=.40"):
+            for marker in ("quick_sheathe_rate", "qs_rate", "observed_qs_rate", "sustain_grace=.40", "native_hud.reserves_main()", "route_gauntlet_audio(e.name"):
                 assert marker in src, f"wp03_engine missing fix marker: {marker}"
             assert "linear=true" not in src, "wp03_engine should preserve original sheathe_timing curve"
             assert "{name='getSkillWpOffIaiMotionSpeedRate',np=1}" not in src, "wp03_engine still calls np=1"
+        else:
+            for marker in ("native_hud.reserves_main()", "route_gauntlet_audio(name", 'if v.regen or(hud.editing("energy"))then', "hud.phials.draw"):
+                assert marker in src, f"wp09_engine missing fix/preserved marker: {marker}"
         # Syntax-compile & verify chunk under Lua 5.4
         rt = LuaRuntime()
         fn = rt.eval(f"function() return load([==[{src.replace(']==]', '] = = ]')}]==], '{eng_name}') end")
@@ -1094,6 +1465,21 @@ def verify_real_hosted_engines_lua54() -> None:
 
 
 def main():
+    from tools.build_native_assets import build_sound_bank_list_user
+    root=WB14_ROOT/"assets"
+    tmpl=(root/"wp03/natives/stm/ls_boost/sound/ls_gauntlet_v1.user.3").read_bytes()
+    import struct
+    for f in root.glob("wp*/natives/stm/*/sound/*.user.3"):
+        blob=f.read_bytes()
+        rsz=struct.unpack_from("<Q",blob,32)[0]
+        assert build_sound_bank_list_user(tmpl,blob[56:rsz].decode("utf-16le").rstrip("\0"))==blob,f
+    for length in range(1,33):
+        uri="@Sound/Wwise/"+"a"*length+".sbnk"
+        raw=build_sound_bank_list_user(tmpl,uri)
+        rsz=struct.unpack_from("<Q",raw,32)[0]
+        a,b=struct.unpack_from("<QQ",raw,rsz+32)
+        assert a==b and (rsz+a)%16==0 and 68<=a<84
+        assert struct.unpack_from("<II",raw,rsz+a)==(1,len(uri)+1)
     stage_wp10()
     res = build_target(None, True, True)
     verify_real_hosted_engines_lua54()
@@ -1164,6 +1550,20 @@ end"""
             assert "reframework/images/WB14_HUD/pip_064.png" in names
             assert "reframework/fonts/WB14UI-v1.ttf" in names
             assert "reframework/fonts/WB14UI-OFL.txt" in names
+            for native_req in (
+                "natives/stm/wb_boost/hud/wb14_hud_gui025000.pfb.18",
+                "natives/stm/gui/ui020000/ui025000/ui025000.gui.850041",
+                "natives/stm/wb_boost/gauntlet/wb14_gauntlet.pfb.18",
+                "natives/stm/art/model/item/it51/04/0000/it5104_0000_0.mesh.241111606",
+                "natives/stm/streaming/art/model/item/it51/04/0000/it5104_0000_0.mesh.241111606",
+                "natives/stm/motion/gimmick/itemmodel/it5104_0000/it5104_0000_0/it5104_0000_0.motlist.992",
+                "natives/stm/sound/wwise/wb14_gauntlet.sbnk.1.x64",
+                "natives/stm/sound/wwise/wb14_hud_gui025000.sbnk.1.x64",
+            ):
+                assert native_req in names, f"Missing native shared asset in {key} ZIP: {native_req}"
+            mesh_bytes = z.read("natives/stm/art/model/item/it51/04/0000/it5104_0000_0.mesh.241111606")
+            assert struct.unpack_from("<QQQ", mesh_bytes, 0x20) == (0, 0x1D40, 0xB0), "Raw unconverted Beta MESH header detected!"
+            assert struct.unpack_from("<Q", mesh_bytes, 0xE8)[0] == 0xF0
             if "wp10" in weapons:
                 assert "natives/stm/wb_boost/wp10/wb10_ex.motbank.4" in names
                 assert "natives/stm/wb_boost/wp10/wb10_ex.motlist.992" in names

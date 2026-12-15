@@ -58,30 +58,41 @@ return function(mod)
         return pl
     end
 
-    function vs.play_efx_joint(path,go,jointName)
+    function vs.play_efx_joint(path,go,jointName,followers)
         local entry=vs.load_efx(path)
         local obj=go or (mod.cache and mod.cache.go)
         if not (entry and obj) then return false end
-        local pos=nil
+        local pos,joint
         pcall(function()
             local tr=obj:call("get_Transform")
             if tr and type(jointName)=="string" and jointName~="" then
                 local j=tr:call("getJointByName(System.String)",jointName)
-                if j then pos=j:call("get_Position") end
+                if j then joint=j;pos=j:call("get_Position") end
             end
-            if not pos and tr then pos=tr:call("get_Position") end
         end)
+        if not pos then return false end
         local pl=create_player(entry)
         if not pl then return false end
         local okP=pcall(function()
-            if pos then pl:call("set_Position",pos) end
-            pl:call("play")
+            pl:call("set_Position",pos)
+            if pl:call("play")==false then error("effect rejected") end
+            if followers then followers[#followers+1]={joint=joint,player=pl} end
         end)
         if okP then
             vs.stats.efx_plays=vs.stats.efx_plays+1
             return true
         end
         return false
+    end
+
+    local function update_joint(e)
+        local pos=e.joint:call("get_Position")
+        if pos then e.player:call("set_Position",pos) end
+    end
+    function vs.follow_joints(entries)
+        for i=#entries,1,-1 do
+            if not pcall(update_joint,entries[i]) then table.remove(entries,i) end
+        end
     end
 
     function vs.play_efx_pos(path,pos)

@@ -7,6 +7,11 @@ return function(mod)
         enabled=true,
         language="zh",
         boost_hud=true,
+        native_hud=true,
+        gauntlet_model=true,
+        beta_camera=true,
+        boost_audio=false,
+        audio_trial_once=false,
         hud_scale=0.85,
         hud_x=0.5,
         hud_y=0.875,
@@ -28,7 +33,7 @@ return function(mod)
         pad_boost_preset=1,
         pad_driver_preset=1,
         boost_status=true,
-        ls_double_cost=50.0,
+        ls_double_cost=40.0,ls_cost_v2=true,
         boost_focus=true,
         boost_prolonger=true,
         weapon_keys={},
@@ -114,6 +119,11 @@ return function(mod)
             migrated=true
         end
 
+        if saved and saved.ls_cost_v2~=true then
+            if mod.cfg.ls_double_cost==50 then mod.cfg.ls_double_cost=defaults.ls_double_cost end
+            mod.cfg.ls_cost_v2=true
+            migrated=true
+        end
         clamp_cfg("ls_double_cost",1,100)
         clamp_cfg("hud_scale",0.3,4.0)
         clamp_cfg("hud_x",0.0,1.0)

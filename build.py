@@ -22,8 +22,9 @@ ENGINES_DIR = SRC_DIR / "weapons" / "engines"
 HUD_DIR = ASSETS_DIR / "hud" / "WB14_HUD"
 CB_HUD_DIR = ASSETS_DIR / "hud_cb" / "WB14_HUD_CB"
 FONTS_DIR = ASSETS_DIR / "fonts"
+NATIVE_SHARED_DIR = ASSETS_DIR / "native_shared"
 
-VERSION = "1.1.1"
+VERSION = "1.1.4"
 
 CORE_MODULES = [
     "core/native.lua",
@@ -36,6 +37,8 @@ CORE_MODULES = [
     "core/combat_rules.lua",
     "core/presentation.lua",
     "core/weapon_host.lua",
+    "core/boost_audio.lua",
+    "core/gauntlet_model.lua",
     "core/command_result.lua",
     "core/input.lua",
     "core/dodge_delay.lua",
@@ -44,6 +47,7 @@ CORE_MODULES = [
     "combat/damage.lua",
     "combat/offset.lua",
     "ui/locales.lua",
+    "ui/native_hud.lua",
     "ui/hud.lua",
     "ui/menu.lua",
 ]
@@ -108,7 +112,7 @@ def assemble_lua(weapon_keys: list[str], script_tag: str, global_key: str) -> st
         f"    GLOBAL_KEY='{global_key}',",
         f"    CONFIG_FILE='wb14_{script_tag}_config.json',",
         f"    STATUS_FILE='wb14_{script_tag}_status.json',",
-        "    cfg={enabled=true,language='zh',boost_hud=true,hud_scale=0.85,hud_x=0.5,hud_y=0.875,hud_layout_v1=true,hud_layout_v2=true,",
+        "    cfg={enabled=true,language='zh',boost_hud=true,native_hud=true,gauntlet_model=true,boost_audio=true,hud_scale=0.85,hud_x=0.5,hud_y=0.875,hud_layout_v1=true,hud_layout_v2=true,",
         "        input_buffer=0.35,boost_key=0x47,driver_key=0x5A,reset_key=0x08,",
         "        ui_toggle_key=0x78,ui_key_auto=true,ui_key_v2=true,ui_show_hint=true,ui_tab=1,",
         "        dodge_delay_scope=1,dodge_delay_ms=60,",
@@ -143,6 +147,30 @@ def build_package(weapon_keys: list[str], zip_name: str, script_path: str, mod_n
     files[script_path] = lua_src.encode("utf-8")
     files["modinfo.ini"] = f"name={mod_name}\nversion={VERSION}\nauthor=WildsBracer\ndescription={desc}\n".encode("utf-8")
     files.update(collect_hud_files())
+    assert NATIVE_SHARED_DIR.is_dir(), f"Missing native shared asset dir: {NATIVE_SHARED_DIR} (run tools/build_native_assets.py)"
+    native_shared_rels: set[str] = set()
+    for f in sorted(NATIVE_SHARED_DIR.rglob("*")):
+        if f.is_file():
+            rel = f.relative_to(NATIVE_SHARED_DIR).as_posix()
+            assert rel not in files, f"Native shared asset collides with core file: {rel}"
+            files[rel] = f.read_bytes()
+            native_shared_rels.add(rel)
+    for req in (
+        "natives/stm/wb_boost/hud/wb14_hud_gui025000.pfb.18",
+        "natives/stm/gui/ui020000/ui025000/ui025000.gui.850041",
+        "natives/stm/wb_boost/gauntlet/wb14_gauntlet.pfb.18",
+        "natives/stm/sound/wwise/wb14_gauntlet.sbnk.1.x64",
+        "natives/stm/sound/wwise/wb14_hud_gui025000.sbnk.1.x64",
+    ):
+        assert req in native_shared_rels, f"Missing required native shared asset: {req}"
+    import struct
+    for stem in ("wb14_gauntlet","wb14_hud_gui025000"):
+        raw=files["natives/stm/wb_boost/sound/"+stem+".user.3"]
+        rsz=struct.unpack_from("<Q",raw,32)[0]
+        a,b=struct.unpack_from("<QQ",raw,rsz+32)
+        uri=("@Sound/Wwise/"+stem+".sbnk\0").encode("utf-16-le")
+        assert a==b and a>=68 and (rsz+a)%16==0, "Invalid audio alignment: "+stem
+        assert raw[56:rsz]==uri and raw[rsz+a:]==struct.pack("<II",1,len(uri)//2)+uri
     ttf = FONTS_DIR / "WB14UI-v1.ttf"
     ofl = FONTS_DIR / "WB14UI-OFL.txt"
     assert ttf.is_file() and ofl.is_file(), "Missing WB14UI font assets (run tools/build_ui_font.py)"
@@ -164,6 +192,7 @@ def build_package(weapon_keys: list[str], zip_name: str, script_path: str, mod_n
             for f in adir.rglob("*"):
                 if f.is_file():
                     rel = f.relative_to(adir).as_posix()
+                    assert rel not in native_shared_rels, f"Weapon {wk} asset collides with native_shared: {rel}"
                     files[rel] = f.read_bytes()
         for src_dir, dest_prefix in wmeta.get("extra_dirs", []):
             assert src_dir.is_dir(), f"Missing extra asset dir for {wk}: {src_dir}"

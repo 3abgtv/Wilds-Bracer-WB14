@@ -20,7 +20,7 @@ do
         return add(points),0
     end
     function rules.cost(id,action)
-        if id=="wp03" and action=="double" then return mod.cfg.ls_double_cost or 50 end
+        if id=="wp03" and action=="double" then return mod.cfg.ls_double_cost or 40 end
         return nil
     end
     function rules.required(cost,rate,free)

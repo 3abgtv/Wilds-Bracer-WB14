@@ -78,6 +78,9 @@ return function(mod)
         if mod.boost and mod.boost.on_weapon_clear then
             pcall(mod.boost.on_weapon_clear,reason or "swap")
         end
+        if mod.native_hud and mod.native_hud.on_weapon_switch then pcall(mod.native_hud.on_weapon_switch) end
+        if mod.gauntlet_model and mod.gauntlet_model.on_weapon_switch then pcall(mod.gauntlet_model.on_weapon_switch) end
+        if mod.boost_audio and mod.boost_audio.on_weapon_switch then pcall(mod.boost_audio.on_weapon_switch) end
         mod.stats.player.active_wp=-1
         mod.stats.player.active_name="None"
     end

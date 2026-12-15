@@ -60,8 +60,16 @@ return function(mod)
         if b then
             d.phase=b.phase or "inactive";d.reserve=b.reserve or 0
             d.remaining=b.remaining or 0;d.duration=b.duration or 25;d.serial=b.serial or 0
+            d.paused=e.boost and e.boost.paused or false
         end
         if mod.active_plugin==p then mod.boost.hosted_view=b and d or nil end
+    end
+    function host.native_hud_drawing()
+        return mod.native_hud~=nil and mod.native_hud.is_drawing~=nil and mod.native_hud.is_drawing()==true
+    end
+    function host.route_gauntlet_audio(name,serial,frame)
+        if not (mod.boost_audio and mod.boost_audio.trigger_hosted) then return false end
+        return mod.boost_audio.trigger_hosted(name,serial,frame)==true
     end
     function host.sync_all()
         for _,p in pairs(host.plugins) do sync(p) end

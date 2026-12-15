@@ -27,7 +27,8 @@ return function(mod)
 
     function mod.tick()
         if not mod.alive then return end
-        local now=os.clock()
+        local t0=os.clock()
+        local now=t0
         run("sync_player",mod.sync_player)
         run("input",mod.input.update)
         -- Disabled modules still need the falling edge of the global switch.
@@ -38,7 +39,16 @@ return function(mod)
         if mod.cfg.enabled and mod.active_plugin and mod.active_plugin.on_tick then
             run("plugin.tick",mod.active_plugin.on_tick,mod,now)
         end
+        local snap=mod.presentation and mod.presentation.active_state and mod.presentation.active_state() or nil
+        if mod.boost_audio and mod.boost_audio.sync then run("boost_audio.sync",mod.boost_audio.sync,now,snap) end
+        if mod.gauntlet_model and mod.gauntlet_model.sync then run("gauntlet_model.sync",mod.gauntlet_model.sync,now,snap) end
+        if mod.native_hud and mod.native_hud.sync then run("native_hud.sync",mod.native_hud.sync,now,snap) end
         if mod.hud and mod.hud.step_snapshot then run("hud.snapshot",mod.hud.step_snapshot) end
+        local dtMs=(os.clock()-t0)*1000
+        local pf=mod.stats.perf or {ticks=0,max_ms=0,last_ms=0}
+        pf.ticks=(pf.ticks or 0)+1;pf.last_ms=dtMs
+        if dtMs>(pf.max_ms or 0) then pf.max_ms=dtMs end
+        mod.stats.perf=pf
         if mod.status_dirty then mod.save_status() end
     end
 
@@ -59,6 +69,9 @@ return function(mod)
             _G.WildsBracer_Instances[mod.GLOBAL_KEY]=nil
         end
         mod.teardown_active("shutdown")
+        if mod.native_hud and mod.native_hud.release then pcall(mod.native_hud.release) end
+        if mod.gauntlet_model and mod.gauntlet_model.release then pcall(mod.gauntlet_model.release) end
+        if mod.boost_audio and mod.boost_audio.release then pcall(mod.boost_audio.release) end
         if mod.weapon_host and mod.weapon_host.shutdown_all then mod.weapon_host.shutdown_all() end
         if mod.vfx_sfx and mod.vfx_sfx.reset then mod.vfx_sfx.reset() end
         if mod.motion_player then mod.motion_player.stop("shutdown",false) end

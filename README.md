@@ -1,8 +1,12 @@
-# WB14 1.1.1 本地候选版
+# WB14 1.1.4 测试版
+
+[下载完整 Fluffy 统一安装包](https://github.com/OranImp/Wilds-Bracer-WB14/releases/download/v1.1.4-test/WB14-AllWeapons-Fluffy.zip) · [版本说明与校验文件](https://github.com/OranImp/Wilds-Bracer-WB14/releases/tag/v1.1.4-test)
+
+本版调整了 HUD 加载、护腕音效与特效、太刀镜头。拔刀二连斩整招基础耐力为 40。仅用于本地单人测试。
 
 [太刀 DEMO 倍率与表现移植进度](docs/DEMO_1.1.1.md)。下方 1.1.0 报告的伤害对照为旧版记录。
 
-太刀、盾斧、操虫棍已接入共享底座。尚未进行本版游戏内验收或发布。详见 [改造边界、伤害核对与测试步骤](docs/WB14_UNIFICATION.md)。请勿混装原作者太刀、盾斧或多个 WB14 包。
+太刀、盾斧、操虫棍已接入共享底座。本版已通过离线测试，仍待实机验收。详见 [改造边界、伤害核对与测试步骤](docs/WB14_UNIFICATION.md)。请勿混装原作者太刀、盾斧或多个 WB14 包。
 
 ## 默认键位与独立设置窗口 / Controls & Standalone UI
 
@@ -62,4 +66,4 @@ python -B tools/package_release.py
 
 - [REFramework](https://github.com/praydog/REFramework) (`praydog`)
 - [REFramework-D2D](https://github.com/cursey/reframework-d2d) (`cursey`)
-- 本仓库当前为 **Private 测试分发仓库**，核心代码架构参考已公开的 `LongSwordBoost` / `ChargeBladeBoost` 工程范式重构；后续计划逐步补充其余 13 种武器插件与 L1 Cancel/CLIP 重编工具链。
+- 本仓库当前为 **公开测试仓库**，核心代码架构参考已公开的 `LongSwordBoost` / `ChargeBladeBoost` 工程范式重构；后续计划逐步补充其余 11 种武器插件与 L1 Cancel/CLIP 重编工具链。

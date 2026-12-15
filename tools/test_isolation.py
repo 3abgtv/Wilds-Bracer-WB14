@@ -1,0 +1,88 @@
+from pathlib import Path
+import sys,zipfile
+sys.path.insert(0,str(Path.cwd()))
+from test_wb14 import MOCK_HEADER,HOSTED_ENGINE_STUB,TESTS,_run_lua,LuaRuntime
+with zipfile.ZipFile('dist/WB14-AllWeapons-Fluffy.zip') as z:
+ src=z.read('reframework/autorun/wb14_all_weapons_boost.lua').decode()
+for mode in ('none','native','model','arm','hud','combined','late','timeout','custom','partial'):
+ chunk='\n'.join([MOCK_HEADER,HOSTED_ENGINE_STUB,'local mode="'+mode+'"',"""
+if mode=="timeout" then savedFiles["wb14_all_config.json"]={ls_double_cost=50} end
+if mode=="custom" then savedFiles["wb14_all_config.json"]={ls_double_cost=37} end
+if mode=="combined" then savedFiles["wb14_all_config.json"]={enabled=true,boost_audio=false,audio_trial_once=true} end
+local api=d2d
+if mode=="late" then d2d=nil end
+""","local mod=(function()\n"+src+"\nend)()",TESTS.split("-- 1. Bootstrap")[0],"""
+tick(16,.12)
+assert(mod.cfg.ls_double_cost==(mode=="custom" and 37 or 40))
+if mode=="timeout" then
+    assert(savedFiles[mod.CONFIG_FILE].ls_cost_v2)
+    mod.cfg.ls_double_cost=50;mod.save_config();mod.load_config()
+    assert(mod.cfg.ls_double_cost==50)
+end
+local all=mode=='combined'
+local native=mode=='native' or mode=='late' or all
+local model=mode=='model' or all
+local arm=mode=='arm' or all
+local hud=mode=='hud' or all
+nativeMockEnabled=true
+mod.cfg.native_hud=native or mode=='timeout' or mode=='partial';mod.cfg.gauntlet_model=model
+if all then assert(mod.cfg.boost_audio) else mod.cfg.boost_audio=true end
+local a=mod.boost_audio
+if all then
+    assert(a.request.gauntlet and a.request.hud and not savedFiles[mod.CONFIG_FILE].audio_trial_once)
+else
+    a.request.gauntlet=arm;a.request.hud=hud
+end
+tick(10,.06)
+assert(not mod.native_hud.instance and not mod.hud.visible() and d2dImages==0)
+if mode=='late' then d2d=api;tick(2,.06) end
+d2dInitCb();d2dPaintCb();tick(2,.06)
+assert(not mod.native_hud.instance)
+if mode=='timeout' or mode=='partial' then
+    if mode=='partial' then nativeHudPanels.timer=nil else nativeMockFailInstantiate=true end
+    d2dPaintCb();tick(4,.06)
+    if mode=="partial" then assert(not nativeHudState.visible and not mod.native_hud.is_drawing()) end
+    assert(mod.native_hud.reserves_main() and not mod.hud.visible())
+    for n=1,64 do d2dPaintCb() end
+    assert(d2dCalls==0 and d2dImages==0)
+    tick(38,.06)
+    nativeMockFailInstantiate=false
+    assert(mod.hud.visible() and mod.native_hud.art_only)
+    for n=1,64 do d2dPaintCb() end
+    tick(3,.06)
+    assert(mod.hud.ready and d2dCalls>0 and not mod.native_hud.is_drawing())
+else
+    d2dPaintCb();tick(38,.06)
+end
+assert(mod.native_hud.is_drawing()==native,mode..' native')
+assert(a.is_ready('gauntlet')==arm and a.is_ready('hud')==hud,mode..' audio')
+mod.boost.state.reserve=200
+assert(mod.boost.activate('isolation'))
+tick(8,.05)
+assert((mod.gauntlet_model.visible==true)==model,mode..' model')
+if hud then
+    local stops=soundMock.stops
+    assert(a.trigger("hud_stock") and a.trigger("hud_warn"))
+    assert(soundMock.stops==stops)
+end
+if arm then
+    assert(a.trigger_hosted("on_arm",402,10))
+    local before=a.stats.plays
+    assert(a.trigger_hosted("on_arm",402,11) and before==a.stats.plays)
+end
+assert(#soundMock.loaded==1+(arm and 1 or 0)+(hud and 1 or 0))
+d2dInitCb();tick(2,.05)
+assert(not mod.native_hud.instance and not mod.hud.visible())
+local cam=mod.presentation
+local shot={value={0,1,5,45,0},velocity={}}
+local g=cam.view("wp03","snap")
+assert(cam.camera(shot,g,.3,-.6,.8,2.5,50) and shot.value[4]==50)
+cam.camera(shot,nil,1,0,1,5,45)
+assert(shot.blend==.5 and shot.value[4]==47.5)
+cam.camera(shot,nil,1,0,1,5,45)
+assert(shot.blend==1 and shot.value[4]==45)
+mod.shutdown();assert(#soundMock.loaded==1)
+"""])
+ _run_lua(chunk,mode)
+ LuaRuntime().execute(chunk)
+ print('PASS',mode)

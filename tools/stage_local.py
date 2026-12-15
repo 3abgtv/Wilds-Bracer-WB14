@@ -30,6 +30,16 @@ ALLOWED_PREFIXES = (
     "natives/stm/wb_boost/",
     "natives/stm/ls_boost/",
     "natives/stm/cb_boost/",
+    "natives/stm/sound/wwise/wb14_",
+    "natives/stm/gui/ui020000/ui025000/",
+    "natives/stm/gui/ui_material/ui020000/mat025000_",
+    "natives/stm/gui/ui_texture/tex020000/tex025000_",
+    "natives/stm/gui/ui_texture/tex020000/uvs025000.",
+    "natives/stm/gamedesign/text/gui/msggui025000_",
+    "natives/stm/art/model/item/it51/04/0000/",
+    "natives/stm/streaming/art/model/item/it51/04/0000/",
+    "natives/stm/motion/gimmick/itemmodel/it5104_0000/",
+    "natives/stm/art/vfx/effecteditor/player/pl_cm/pl_gauntlet/",
 )
 
 
@@ -38,13 +48,31 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def ensure_game_not_running() -> None:
+    target_exe = str((GAME_ROOT / "MonsterHunterWilds.exe").resolve()).lower()
     r = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            "(Get-CimInstance Win32_Process -Filter \"Name='MonsterHunterWilds.exe'\").ExecutablePath",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if r.returncode == 0:
+        running = [ln.strip() for ln in (r.stdout or "").splitlines() if ln.strip()]
+        for exe_path in running:
+            if str(Path(exe_path).resolve()).lower() == target_exe:
+                raise AssertionError(f"Retail MonsterHunterWilds.exe is currently running ({exe_path})! Close it first.")
+        return
+    fb = subprocess.run(
         ["tasklist", "/FI", "IMAGENAME eq MonsterHunterWilds.exe", "/NH"],
         capture_output=True,
         text=True,
         check=False,
     )
-    assert "MonsterHunterWilds.exe" not in (r.stdout or ""), "MonsterHunterWilds.exe is currently running! Close the game first."
+    assert "MonsterHunterWilds.exe" not in (fb.stdout or ""), "MonsterHunterWilds.exe is currently running! Close the game first."
 
 
 def verify_prereqs() -> dict:
@@ -90,6 +118,9 @@ def uninstall_local() -> int:
         "reframework/images/WB14_HUD_CB",
         "reframework/images/ls_radiance_slash_v2",
         "reframework/images/ls_radiance_flash_v110b",
+        "natives/stm/wb_boost/hud",
+        "natives/stm/wb_boost/gauntlet",
+        "natives/stm/wb_boost/sound",
         "natives/stm/wb_boost/wp10",
         "natives/stm/wb_boost",
         "natives/stm/ls_boost/motion",
@@ -100,6 +131,22 @@ def uninstall_local() -> int:
         "natives/stm/cb_boost/sound",
         "natives/stm/cb_boost/vfx",
         "natives/stm/cb_boost",
+        "natives/stm/gui/ui020000/ui025000",
+        "natives/stm/gui/ui020000",
+        "natives/stm/gui/ui_material/ui020000",
+        "natives/stm/gui/ui_texture/tex020000",
+        "natives/stm/gamedesign/text/gui",
+        "natives/stm/art/model/item/it51/04/0000/textures",
+        "natives/stm/art/model/item/it51/04/0000",
+        "natives/stm/art/model/item/it51/04",
+        "natives/stm/art/model/item/it51",
+        "natives/stm/streaming/art/model/item/it51/04/0000/textures",
+        "natives/stm/streaming/art/model/item/it51/04/0000",
+        "natives/stm/streaming/art/model/item/it51/04",
+        "natives/stm/streaming/art/model/item/it51",
+        "natives/stm/motion/gimmick/itemmodel/it5104_0000/it5104_0000_0",
+        "natives/stm/motion/gimmick/itemmodel/it5104_0000",
+        "natives/stm/art/vfx/effecteditor/player/pl_cm/pl_gauntlet",
     ):
         d = GAME_ROOT / drel
         if d.is_dir():
@@ -184,7 +231,33 @@ def main():
     ap.add_argument("--install-probe", action="store_true", help="Install standalone wb14_input_probe.lua into autorun")
     ap.add_argument("--uninstall-probe", action="store_true", help="Uninstall wb14_input_probe.lua from autorun")
     ap.add_argument("--zip", type=Path, default=DEFAULT_ZIP, help="Source zip archive")
+    ap.add_argument("--arm-audio-once",action="store_true",help="Enable both banks for next WB14-All session")
     args = ap.parse_args()
+    if args.arm_audio_once:
+        ensure_game_not_running()
+        if args.install or args.uninstall or args.install_probe or args.uninstall_probe:
+            ap.error("Arm after installation as a separate step")
+        import time
+        manifest=json.loads(MANIFEST_PATH.read_text("utf8"))
+        rel="reframework/autorun/wb14_all_weapons_boost.lua"
+        lua=(GAME_ROOT/rel).read_bytes()
+        assert sha256_bytes(lua)==manifest["files"][rel]["sha256"] and b"audio_trial_once" in lua
+        path=GAME_ROOT/"reframework/data/wb14_all_config.json"
+        assert path.resolve().is_relative_to(GAME_ROOT.resolve())
+        old=path.read_bytes()
+        config=json.loads(old.decode("utf-8-sig"))
+        assert config.get("enabled",True) and not config.get("audio_trial_once")
+        backup=DIST_DIR/("config-before-audio-"+str(time.time_ns())+".json")
+        backup.write_bytes(old)
+        config["audio_trial_once"]=True
+        ensure_game_not_running()
+        assert path.read_bytes()==old
+        tmp=path.with_suffix(".json.wb14-tmp")
+        with tmp.open("x",encoding="utf8") as out:json.dump(config,out,ensure_ascii=False,indent=4)
+        assert json.loads(tmp.read_text("utf8"))==config
+        tmp.replace(path)
+        print("ARMED: next session, both banks. Backup:",backup)
+        return
     if args.uninstall_probe:
         uninstall_probe()
     elif args.install_probe:

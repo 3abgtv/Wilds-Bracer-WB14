@@ -208,6 +208,24 @@ return function(mod)
         elseif ui.tab==4 then
             local ch,vh=imgui.checkbox(t.hud_show.."###WB14_ST_HudShow",cfg.boost_hud)
             if ch then cfg.boost_hud=vh; dirty=true end
+            local cnh,vnh=imgui.checkbox((t.native_hud_opt or "Native GUI025000 HUD").."###WB14_ST_NativeHud",cfg.native_hud~=false)
+            if cnh then cfg.native_hud=vnh; dirty=true end
+            local cgm,vgm=imgui.checkbox((t.gauntlet_model_opt or "Physical Gauntlet Model").."###WB14_ST_GauntletModel",cfg.gauntlet_model~=false)
+            if cgm then cfg.gauntlet_model=vgm; dirty=true end
+            if mod.weapons[3] then
+                local cc,vc=imgui.checkbox((cfg.language=="zh" and "太刀 Beta 运镜（实验）" or "LS Beta camera (experimental)").."###WB14_Camera",cfg.beta_camera~=false)
+                if cc then cfg.beta_camera=vc;dirty=true end
+            end
+            local cba,vba=imgui.checkbox((t.boost_audio_opt or "Full Event Boost Audio").."###WB14_ST_BoostAudio",cfg.boost_audio~=false)
+            if cba then cfg.boost_audio=vba; dirty=true end
+            if cfg.boost_audio and mod.boost_audio then
+                local req=mod.boost_audio.request
+                local zh=cfg.language=="zh"
+                local cg,vg=imgui.checkbox((zh and "护腕音效（本次运行）" or "Gauntlet audio (session)").."###WB14_GAudio",req.gauntlet)
+                if cg then req.gauntlet=vg end
+                local ch,vh=imgui.checkbox((zh and "HUD 音效（本次运行）" or "HUD audio (session)").."###WB14_HAudio",req.hud)
+                if ch then req.hud=vh end
+            end
             local cui,vui=imgui.checkbox((t.ui_hint_show or "Show UI Key Hint").."###WB14_ST_UIHint",cfg.ui_show_hint~=false)
             if cui then cfg.ui_show_hint=vui; dirty=true end
             local cs,vs=imgui.slider_float(t.hud_scale.."###WB14_ST_HudScale",cfg.hud_scale or 0.85,0.3,2.0)
@@ -250,6 +268,14 @@ return function(mod)
                     mod.hotkey.name(info.key),tostring(info.scanned_game),info.game_keys_count or 0))
             end
             imgui.text(string.format("%s: %d | HUD images: %d | v%s",t.status_errors,mod.stats.errors or 0,mod.hud.images_loaded or 0,tostring(mod.VERSION)))
+            local nhs=mod.stats and mod.stats.native_hud
+            if nhs then imgui.text(string.format("NativeHUD: state=%s drawing=%s ctrls=%d%s",tostring(nhs.state),tostring(nhs.drawing),nhs.controls or 0,nhs.error and (" err="..tostring(nhs.error)) or "")) end
+            local gms=mod.stats and mod.stats.gauntlet_model
+            if gms then imgui.text(string.format("Gauntlet3D: state=%s visible=%s clips=%d%s",tostring(gms.state),tostring(gms.visible),gms.deploys or 0,gms.error and (" err="..tostring(gms.error)) or "")) end
+            local cam=mod.presentation.stats
+            if cam.profile then imgui.text(string.format("LS camera | %s | %s | %.2f m | FOV %.1f",cam.last_key or "-",cam.profile,cam.distance or 0,cam.fov or 0)) end
+            local bas=mod.stats and mod.stats.boost_audio
+            if bas then imgui.text(string.format("BoostAudio: arm=%s HUD=%s banks=%d plays=%d verified=%d%s",tostring(bas.gauntlet),tostring(bas.hud),bas.banks or 0,bas.plays or 0,bas.verified or 0,bas.error and (" err="..tostring(bas.error)) or "")) end
             if mod.weapon_host then mod.weapon_host.draw_status() end
             if mod.stats.error then imgui.text(tostring(mod.stats.error)) end
         end

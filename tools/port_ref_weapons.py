@@ -143,6 +143,56 @@ end
     b=src.index("\n",src.index("        v.time=v.active and clamp(s.remaining/duration,0,1)or 0",a))
     assert "local duration=boost.duration()" in src[a:b] and src[a:b].count("\n")==3
     src=src[:a]+"        local duration=boost.duration()\n        mod.wb14.presentation.gauge(v,s,mod.DEV.boost_cost,duration)"+src[b:]
+    if ls:
+        patch(
+            "if not cfg.boost_hud or (not v.main_visible and not boost.hud_edit)then",
+            "if not cfg.boost_hud or (not v.main_visible and not boost.hud_edit) or (mod.wb14 and mod.wb14.weapon_host and mod.wb14.native_hud.reserves_main())then",
+        )
+        patch(
+            "if (not hud.visible()or hud.shortcut_hidden)and not boost.hud_edit then motion.hide();return end",
+            "if (not hud.visible()or hud.shortcut_hidden or (mod.wb14 and mod.wb14.weapon_host and mod.wb14.native_hud.reserves_main()))and not boost.hud_edit then motion.hide();return end",
+        )
+        # Drain a cue early only on successful L0 dispatch. Otherwise preserve the original queue.
+        patch("            elseif binding and binding.ready and base.info and", """            elseif not (binding and binding.ready and base.info)
+                and (not e.receipt or e.receipt.visible or now-e.row.queued>=.2)
+                and mod.wb14.weapon_host.route_gauntlet_audio(e.name,e.record.serial,e.row.frame) then
+                table.remove(pending,i)
+                e.row.hosted=true;e.row.visible=e.receipt and e.receipt.visible;e.receipt=nil
+                stats.requests=stats.requests+1;mod.status_written=false
+            elseif binding and binding.ready and base.info and""")
+        ls_gauntlet_play_anchor = (
+            "        local data=cue[e.name]\n"
+            "        local info=assert(base.info:call('MemberwiseClone()')):add_ref()\n"
+            "        info:set_field('_TriggerId',data.trigger);info:set_field('_EventId',data.event)\n"
+            "        info:set_field('_OffsetJointHash',data.joint or 0xFFFFFFFF)\n"
+            "        assert(info:call('get_EventId')==data.event and info:call('get_TriggerId')==data.trigger,'LS wrist event mismatch')"
+        )
+        patch(
+            ls_gauntlet_play_anchor,
+            "        local data=cue[e.name]\n"
+            "        if mod.wb14 and mod.wb14.weapon_host and mod.wb14.weapon_host.route_gauntlet_audio(e.name,e.record and e.record.serial,e.row and e.row.frame)then\n"
+            "            e.row.hosted=true;e.row.visible=e.receipt and e.receipt.visible;e.receipt=nil\n"
+            "            stats.requests=stats.requests+1;mod.status_written=false;return\n"
+            "        end\n"
+            + ls_gauntlet_play_anchor[len("        local data=cue[e.name]\n"):],
+        )
+    else:
+        patch(
+            '            local main=v.main_visible or(hud.editing("main"))',
+            '            local main=(v.main_visible or(hud.editing("main")))and not(mod.wb14 and mod.wb14.weapon_host and mod.wb14.native_hud.reserves_main())',
+        )
+        patch(
+            '        else\n            audio.maintain_bank()',
+            '        elseif mod.wb14 and mod.wb14.weapon_host and mod.wb14.weapon_host.route_gauntlet_audio(name,s.boost_cancelled or s.boost_paid,frame)then\n            local now=os.clock();local rec=s.audio_record\n            rec.layers[#rec.layers+1]={event=spec.event,trigger=spec.trigger,name=name,hosted=true,frame=frame,time=now}\n            if #rec.layers==1 then\n                stats.last=rec;stats.by_route=stats.by_route or {};stats.by_route[rec.route]=rec\n                if s.cancelling then stats.cancellations=(stats.cancellations or 0)+1\n                else stats.starts=stats.starts+1;if rec.route=="neutral"then stats.native_neutral=stats.native_neutral+1 end;stats.routes[rec.route]=(stats.routes[rec.route]or 0)+1 end\n            end\n            return\n        else\n            audio.maintain_bank()',
+        )
+    patch("            fallback_draw();return","            return -- no primitive HUD during warmup")
+    patch("    function hud.visible()\n","    function hud.visible()\n        if not mod.wb14.hud.surface_ready() then return false end\n")
+    patch("local ok,err=pcall(d2d.register,init,render)", """local pending=true
+        local ok,err=pcall(d2d.register,function() pending=true end,function()
+            if not mod.wb14.hud.surface_ready() then return end
+            if pending then init();pending=false end
+            render()
+        end)""")
     # Reward reserve only, even when migrating previously saved author options.
     a=src.index("    function boost.reward(points,extension)")
     b=src.index("    function rewards.clear()",a)
@@ -169,7 +219,28 @@ end
               "return mod.wb14.rules.ls_contact(s.phase,s.stage,s.input_route)/base*multiplier,multiplier")
         patch("dividing_mv_normal=28,dividing_mv_strong=36","dividing_mv_normal=19,dividing_mv_strong=34")
         patch("local multiplier=s.phase=='release'and 1.5 or 2.0","local multiplier=mod.wb14.rules.demo.wp03.bonus")
-        patch("local g=views[key];local omega=", "local g=mod.wb14.presentation.view('wp03',key,views[key]);local omega=")
+        patch("local g=views[key];local omega=", "local g,demo=mod.wb14.presentation.view('wp03',key,views[key]);local omega=")
+        patch("local wide=key=='cross'and dist>=4.35","local wide=(key=='cross'or demo and g[3]>dist)and dist>=4.35")
+        patch("        settle(p,1,g and g[1]*close or 0,dt,omega)", """        local camera=mod.wb14.presentation
+        local use_demo=demo or not key and (p.demo or p.exiting)
+        if use_demo then
+            if demo then
+                local room=smooth((dist-2.7)/1.65)
+                if not wide then d=dist+(math.min(g[3],dist)-dist)*room end
+                angle=degrees+(g[4]-degrees)*room
+                p.musou=true
+            end
+            camera.camera(p,g,dt,g and g[1] or 0,g and g[2] or height,d,angle)
+        else
+            p.demo=nil;p.exiting=nil
+            settle(p,1,g and g[1]*close or 0,dt,omega)""")
+        patch("        settle(p,5,g and g[6]*close or 0,dt,omega)","        settle(p,5,g and g[6]*close or 0,dt,omega)\n        end")
+        patch("local fade=key and 1 or 1-smooth((p.time-.45)/.25)","local fade=key and 1 or p.exiting and (p.blend<1 and 1 or 0) or 1-smooth((p.time-.45)/.25)")
+        # A single obstruction weight on X. Preserve reference focus height on open terrain.
+        patch("local y=math.max(-.50,math.min(.50,o[2]-height))*fade",
+              "local y=use_demo and (o[2]-height)*fade*room*close or math.max(-.50,math.min(.50,o[2]-height))*fade")
+        patch("stats.ex_distance=o[3];stats.ex_fov=zoom","stats.ex_distance=o[3];stats.ex_fov=zoom\n        if demo then camera.stats.last_key=key;camera.stats.distance=o[3];camera.stats.fov=zoom end")
+
         patch("转入二连疾走居合。","转入疾走居合。")
         patch("guide_musou='无双连斩'","guide_musou='无双连斩／疾走居合'")
         patch("check('author_release_burst');","")
@@ -201,8 +272,8 @@ end
         patch("double_stamina=15.0,double_stamina_beta=50.0,","")
         patch("                    check('author_wound_refill')\n                    check('author_double_stamina')","                    imgui.text(string.format('WB14 | %.2f',mod.wb14.cfg.ls_double_cost))")
         for start,end,msg in [
-            ("基础耐力消耗为 15 点","50 点。","基础耐力消耗由 WB14 设置，默认 50。"),
-            ("Base cost is 15 stamina","with it off.","Base stamina cost is set in WB14 (default 50).")]:
+            ("基础耐力消耗为 15 点","50 点。","基础耐力消耗由 WB14 设置，默认 40。"),
+            ("Base cost is 15 stamina","with it off.","Base stamina cost is set in WB14 (default 40).")]:
             a=src.index(start);b=src.index(end,a)+len(end);src=src[:a]+msg+src[b:]
         patch("破坏伤口可回复储备与有效增幅时间，详见作者自定义说明。","破坏伤口只回复储备。")
         patch("Wound destruction restores reserves and active Boost time; see Author customizations.","Wound destruction restores reserves only.")
