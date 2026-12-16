@@ -25,6 +25,17 @@ FONTS_DIR = ASSETS_DIR / "fonts"
 NATIVE_SHARED_DIR = ASSETS_DIR / "native_shared"
 
 VERSION = "1.2.2"
+SDK_VERSION = "1.0.0"
+
+
+def sdk_compatible(minimum: str) -> bool:
+    import re
+    if not isinstance(minimum, str) or not re.fullmatch(r"(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)", minimum):
+        return False
+    need = tuple(map(int,minimum.split(".")))
+    have = tuple(map(int,SDK_VERSION.split(".")))
+    return need[0]==have[0] and need<=have
+
 
 CORE_MODULES = [
     "core/native.lua",
@@ -34,6 +45,7 @@ CORE_MODULES = [
     "core/motion_banks.lua",
     "core/vfx_sfx.lua",
     "core/player.lua",
+    "core/diagnostics.lua",
     "core/combat_rules.lua",
     "core/presentation.lua",
     "core/weapon_host.lua",
@@ -54,6 +66,7 @@ CORE_MODULES = [
 
 WEAPON_REGISTRY = {
     "wp03": {
+        "sdk_min": "1.0.0",
         "code": "Wp03",
         "module": "weapons/wp03_long_sword.lua",
         "engine_src": ENGINES_DIR / "wp03_engine.lua",
@@ -65,6 +78,7 @@ WEAPON_REGISTRY = {
         "description": "Wilds Bracer WB14 Wp03 Long Sword module. Requires REFramework (LooseFileLoader) + REFramework D2D.",
     },
     "wp09": {
+        "sdk_min": "1.0.0",
         "code": "Wp09",
         "module": "weapons/wp09_charge_blade.lua",
         "engine_src": ENGINES_DIR / "wp09_engine.lua",
@@ -77,6 +91,7 @@ WEAPON_REGISTRY = {
         "description": "Wilds Bracer WB14 Wp09 Charge Blade module. Requires REFramework (LooseFileLoader) + REFramework D2D.",
     },
     "wp10": {
+        "sdk_min": "1.0.0",
         "code": "Wp10",
         "module": "weapons/wp10_insect_glaive.lua",
         "asset_dir": ASSETS_DIR / "wp10",
@@ -108,6 +123,7 @@ def assemble_lua(weapon_keys: list[str], script_tag: str, global_key: str) -> st
         f"-- Wilds Bracer WB14 ({script_tag}) v{VERSION}",
         f"if _G['{global_key}'] then pcall(_G['{global_key}'].shutdown) end",
         "local mod={",
+        f"    SDK_VERSION='{SDK_VERSION}',",
         f"    VERSION='{VERSION}',",
         f"    GLOBAL_KEY='{global_key}',",
         f"    CONFIG_FILE='wb14_{script_tag}_config.json',",
@@ -131,6 +147,8 @@ def assemble_lua(weapon_keys: list[str], script_tag: str, global_key: str) -> st
         parts.append((SRC_DIR / rel).read_text(encoding="utf-8"))
     for wk in weapon_keys:
         wmeta = WEAPON_REGISTRY[wk]
+        if not sdk_compatible(wmeta.get("sdk_min")):
+            raise ValueError(f"{wk} requires SDK {wmeta.get('sdk_min')}, current {SDK_VERSION}")
         parts.append((SRC_DIR / wmeta["module"]).read_text(encoding="utf-8"))
     parts.append((SRC_DIR / "lifecycle.lua").read_text(encoding="utf-8"))
     parts.append("end")

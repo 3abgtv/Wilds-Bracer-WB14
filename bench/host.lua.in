@@ -1,0 +1,6 @@
+-- Runs against a real hosted Lua module in a simulated game. Add a failing case first.
+local plugin=assert(mod.active_plugin)
+assert(plugin.id=="@KEY@" and plugin.hosted and plugin.engine)
+local engine=plugin.engine
+assert(engine.wb14==mod and engine.boost and engine.boost.state)
+-- Keep the following P0 tests independent. Restore any temporary mocks.

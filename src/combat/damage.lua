@@ -138,6 +138,7 @@ return function(mod)
                 local hit=sdk.to_managed_object(args[3])
                 if not (h and hit and mod.same(h,mod.cache.hunter)) then return end
                 local plugin=mod.active_plugin
+                if mod.diag.enabled and plugin then pcall(mod.diag.hit,hit) end
                 if not plugin or plugin.hosted then return end
                 d.hits=d.hits+1
                 local act=mod.current_action(h)

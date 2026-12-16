@@ -1,0 +1,37 @@
+name: WB14 武器认领或优化
+description: 先搜索同武器现有 Issue，再按具体功能认领
+title: "[认领] wpNN · 功能"
+body:
+  - type: dropdown
+    id: weapon
+    attributes:
+      label: 武器
+      options:
+        - wp00 大剑
+        - wp01 片手剑
+        - wp02 双刀
+        - wp03 太刀
+        - wp04 大锤
+        - wp05 狩猎笛
+        - wp06 长枪
+        - wp07 铳枪
+        - wp08 斩斧
+        - wp09 盾斧
+        - wp10 操虫棍
+        - wp11 弓
+        - wp12 重弩
+        - wp13 轻弩
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 计划负责的动作或功能、与其他工作的分界
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: DEMO 证据、计划占用的资源编号、验收方式与待协作事项
+    validations:
+      required: true

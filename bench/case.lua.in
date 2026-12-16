@@ -1,0 +1,13 @@
+-- @KEY@ regression. Add weapon-specific cases below, using the local tick and input mocks.
+local s=mod.boost.state
+local n=s.serial
+s.reserve=300
+keyState[0x47]=true; tick(1,.016); keyState[0x47]=false; tick(2,.016)
+assert(s.phase=="active" and s.reserve==200 and s.serial==n+1,"G: first activation")
+s.remaining=3
+padState[28]=true; padState[12]=true; tick(10,.016)
+assert(s.reserve==100 and s.serial==n+2 and s.remaining>24,"L3+R3: one paid restart")
+padState[28]=false; padState[12]=false; tick(2,.016)
+s.reserve=99; s.remaining=4
+keyState[0x47]=true; tick(1,.016); keyState[0x47]=false; tick(2,.016)
+assert(s.serial==n+2 and s.reserve==99 and s.remaining<=4 and s.remaining>3,"insufficient reserve")

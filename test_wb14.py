@@ -1302,7 +1302,19 @@ dmgHook.pre({[2]=hunterObj,[3]=tHitS})
 assert(math.abs(tHitS["<AttackData>k__BackingField"]._Attack-32*97/144)<.0001, "DEMO contact ratio 97/144")
 local postHook=hooks["app.HunterCharacter::evHit_AttackPostProcess"]
 assert(postHook, "evHit_AttackPostProcess hook missing")
+assert(not mod.diag.enabled and mod.SDK_VERSION)
+mod.diag.enabled=true;mod.diag.sample(now)
+mod.diag.fields={"TestDamage"}
+tHitS["<DamageData>k__BackingField"]={
+    get_type_definition=function()return {get_full_name=function()return "app.cDamageParamEm" end}end,
+    get_field=function(_,name)if name=="TestDamage" then return 74 end end
+}
 postHook.pre({[2]=hunterObj,[3]=tHitS})
+assert(mod.diag.hits==1 and math.abs(mod.diag.attack-32*97/144)<.001)
+assert(mod.diag.bank==9600 and mod.diag.motion==8)
+assert(mod.diag.values[1]=="TestDamage = 74")
+mod.diag.overlay();assert(mod.diag.enabled and winBeginCount==winEndCount)
+mod.diag.enabled=false;mod.diag.reset()
 assert((mod.active_plugin.stats.spiral_hits or 0)>=1, "Expected spiral_hits incremented")
 deferCarrier=false
 ctrlObj.call=origGetActionNum

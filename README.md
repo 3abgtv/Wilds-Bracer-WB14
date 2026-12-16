@@ -1,5 +1,7 @@
 # WB14 1.2.2 测试版
 
+[参与开发](CONTRIBUTING.md) · [14 武器认领](docs/registry/weapons.csv) · [SDK 与独立测试包](bench/DEVELOP.md) · [Agent 指南](AGENTS.md)
+
 > **v1.2.2-test 全量预发布** 已撤回新招式登记和派生提示试验。修订 B、C 在使用一闪时出现闪退，请勿混装。保留增幅 HUD 和招式操作。
 
 [下载完整 Fluffy 统一安装包](https://github.com/OranImp/Wilds-Bracer-WB14/releases/download/v1.2.2-test/WB14-AllWeapons-Fluffy.zip) · [版本说明与校验文件](https://github.com/OranImp/Wilds-Bracer-WB14/releases/tag/v1.2.2-test)
