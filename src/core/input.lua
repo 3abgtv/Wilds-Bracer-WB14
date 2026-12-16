@@ -34,13 +34,15 @@ return function(mod)
         return mask and mask>0 and (mask%2==0 or l3) and (mask%4<2 or r3)
             and (mask%8<4 or shoulder) and (mask<8 or lb)
     end
-    function inp.pad_chords(l3,r3,shoulder,lb,primary,secondary)
+    function inp.pad_chords(l3,r3,shoulder,lb,primary,secondary,weapon_id)
         local sticks=l3 and r3
-        local bp,dp=mod.cfg.pad_boost_preset or 1,mod.cfg.pad_driver_preset or 1
+        local get=mod.hotkey and mod.hotkey.pad_get or function(slot) return mod.cfg[slot] end
+        weapon_id=weapon_id or (mod.active_plugin and mod.active_plugin.id)
+        local bp,dp=get("pad_boost_preset",weapon_id) or 1,get("pad_driver_preset",weapon_id) or 1
         local neutral=(bp==1 and sticks) or (bp==2 and lb and l3)
-            or (bp==4 and matches(mod.cfg.pad_boost_mask,l3,r3,shoulder,lb))
+            or (bp==4 and matches(get("pad_boost_mask",weapon_id),l3,r3,shoulder,lb))
         local modifier=(dp==1 and (shoulder or sticks)) or (dp==2 and sticks)
-            or (dp==4 and matches(mod.cfg.pad_driver_mask,l3,r3,shoulder,lb))
+            or (dp==4 and matches(get("pad_driver_mask",weapon_id),l3,r3,shoulder,lb))
         return not not neutral,not not (modifier and primary and secondary),not not modifier
     end
 

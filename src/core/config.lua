@@ -82,6 +82,10 @@ return function(mod)
                                 if (slot=="boost_key" or slot=="driver_key" or slot=="reset_key")
                                     and mod.hotkey and mod.hotkey.valid(code) then
                                     cs[slot]=code
+                                elseif slot=="pad_boost_preset" or slot=="pad_driver_preset" then
+                                    if type(code)=="number" and code%1==0 and code>=1 and code<=4 then cs[slot]=code end
+                                elseif slot=="pad_boost_mask" or slot=="pad_driver_mask" then
+                                    if type(code)=="number" and code%1==0 and code>=1 and code<=15 then cs[slot]=code end
                                 end
                             end
                             clean[wid]=cs
@@ -141,10 +145,15 @@ return function(mod)
         clamp_cfg("hud_x",0.0,1.0)
         clamp_cfg("hud_y",0.0,1.0)
         clamp_cfg("input_buffer",0.1,1.0)
-        for _,slot in ipairs({"pad_boost_preset","pad_driver_preset","pad_boost_mask","pad_driver_mask"}) do
+        for _,slot in ipairs({"pad_boost_preset","pad_driver_preset"}) do
             local value=saved and saved[slot]
-            local max=slot:match("mask$") and 15 or 4
+            local max=4
             if type(value)~="number" or value%1~=0 or value<1 or value>max then value=defaults[slot] end
+            mod.cfg[slot]=value
+        end
+        for _,slot in ipairs({"pad_boost_mask","pad_driver_mask"}) do
+            local value=saved and saved[slot]
+            if type(value)~="number" or value%1~=0 or value<1 or value>15 then value=defaults[slot] end
             mod.cfg[slot]=value
         end
         clamp_cfg("ui_tab",1,5)

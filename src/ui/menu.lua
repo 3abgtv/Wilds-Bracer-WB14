@@ -118,8 +118,8 @@ return function(mod)
         local uName=hk and hk.name(hk.get("ui_toggle_key"),hk.defaults.ui_toggle_key) or "F9"
         local bName=hk and hk.name(hk.get("boost_key",wpId),hk.defaults.boost_key) or "G"
         local dName=hk and hk.name(hk.get("driver_key",wpId),hk.defaults.driver_key) or "Z"
-        local pbLabel=hk.pad_label(t,"boost")
-        local pdLabel=hk.pad_label(t,"driver")
+        local pbLabel=hk.pad_label(t,"boost",wpId)
+        local pdLabel=hk.pad_label(t,"driver",wpId)
         return uName,bName,dName,pbLabel,pdLabel
     end
 

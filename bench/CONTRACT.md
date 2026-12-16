@@ -16,7 +16,7 @@
 
 ## 输入和扣费
 
-1. 通过 `m.input.peek()` 查看，按语义类型 `m.input.consume("boost")` 或 `consume("driver")` 成功后处理一次。保留改键、控制器预设、菜单拦截和组合键优先级。避免抢占游戏普通按键。增幅和驱动单键用 `hotkey.get(slot,wpId)` 读取有效覆盖。手柄预设 4 使用 `input.pad_chords`，按位 1、2、4、8 分别对应切换冲刺、锁定目标、收刀或冲刺、重置视角或道具选择。驱动保留双攻击要求。
+1. 通过 `m.input.peek()` 查看，按语义类型 `m.input.consume("boost")` 或 `consume("driver")` 成功后处理一次。保留改键、控制器预设、菜单拦截和组合键优先级。避免抢占游戏普通按键。键鼠单键用 `hotkey.get(slot,wpId)` 读取武器覆盖，缺省回退通用设置。手柄通过 `input.pad_chords(...,wpId)` 按武器读取配置，缺省回退通用规则。手柄预设 4 使用按位 1、2、4、8，分别对应切换冲刺、锁定目标、收刀或冲刺、重置视角或道具选择。驱动保留双攻击要求。
 2. 手动增幅通过 `m.boost.can_activate()` 和 `m.boost.activate(reason)`。已开启时按一次立即消费下一豆，旧时长舍弃；长按不能重复扣。无整豆则保留原计时。已增幅的普通派生不得再次调用 activate。无手动退款。`deactivate(false,reason)` 只用于明确结束。
 3. [状态机](../src/boost/state.lua) 持有储备上限 300、每豆 100、基础 25 秒、强化持续与暂停规则。活动计时独立于命中回能，切武器只交接储备。不要另写时钟或在插件中直接赋值 `reserve/remaining/serial`。测试可显式设置初始状态。
 4. 读取 `m.boost.current()`、`m.boost.is_active()`，区分 inactive、active、ending。结束收尾不能开启新派生。托管武器由 `weapon_host` 调用自己的状态适配器，避免在原生状态上重复结算。

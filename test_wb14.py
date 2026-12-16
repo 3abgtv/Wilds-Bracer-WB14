@@ -1566,6 +1566,12 @@ n,d=chord({[12]=true,[10]=true});assert(n and not d,'custom boost')
 n,d=chord({[28]=true,[mod.input.pad_indices.lb]=true,[0]=true});assert(not n and not d)
 n,d=chord({[28]=true,[mod.input.pad_indices.lb]=true,[0]=true,[1]=true});assert(not n and d,'custom driver')
 mod.cfg.pad_boost_preset=3;mod.cfg.pad_driver_preset=3
+mod.hotkey.pad_set("pad_boost_preset",4,"wp03")
+mod.hotkey.pad_set("pad_boost_mask",6,"wp03")
+assert(mod.input.pad_chords(false,true,true,false,false,false,"wp03"),'weapon override')
+assert(not mod.input.pad_chords(false,true,true,false,false,false,"wp09"),'global fallback')
+mod.hotkey.pad_reset("boost","wp03")
+assert(not mod.input.pad_chords(false,true,true,false,false,false,"wp03"),'weapon follows global after reset')
 local shot={value={0,1,5,38,0},velocity={}}
 local cross=view("wp03","cross")
 for i=1,30 do mod.presentation.camera(shot,cross,1/60,0,.8,10,50) end

@@ -85,6 +85,35 @@ return function(mod)
         return mod.cfg[slot] or key.defaults[slot]
     end
 
+    function key.pad_get(slot,weapon_id)
+        local global=mod.cfg[slot]
+        if weapon_id and type(mod.cfg.weapon_keys)=="table" then
+            local wk=mod.cfg.weapon_keys[weapon_id]
+            if type(wk)=="table" and wk[slot]~=nil then return wk[slot] end
+        end
+        return global
+    end
+
+    function key.pad_set(slot,value,weapon_id)
+        if weapon_id then
+            if type(mod.cfg.weapon_keys)~="table" then mod.cfg.weapon_keys={} end
+            if type(mod.cfg.weapon_keys[weapon_id])~="table" then mod.cfg.weapon_keys[weapon_id]={} end
+            mod.cfg.weapon_keys[weapon_id][slot]=value
+        else
+            mod.cfg[slot]=value
+        end
+        key.release_required=true
+    end
+
+    function key.pad_reset(kind,weapon_id)
+        local prefix="pad_"..kind
+        if weapon_id and mod.cfg.weapon_keys and mod.cfg.weapon_keys[weapon_id] then
+            mod.cfg.weapon_keys[weapon_id][prefix.."_preset"]=nil
+            mod.cfg.weapon_keys[weapon_id][prefix.."_mask"]=nil
+        end
+        key.release_required=true
+    end
+
     function key.set(slot,code,weapon_id)
         if not key.valid(code) then return false end
         local targetSlot=slot or (key.capture and key.capture.slot) or "boost_key"
@@ -390,12 +419,12 @@ return function(mod)
         return false
     end
 
-    function key.pad_label(t,kind)
+    function key.pad_label(t,kind,weapon_id)
         local prefix="pad_"..kind
-        local preset=mod.cfg[prefix.."_preset"]
+        local preset=key.pad_get(prefix.."_preset",weapon_id)
         if preset~=4 then return t[prefix.."_opts"][preset or 1] end
         local parts={}
-        local mask=mod.cfg[prefix.."_mask"]
+        local mask=key.pad_get(prefix.."_mask",weapon_id)
         for i,name in ipairs(t.pad_actions) do
             if math.floor(mask/2^(i-1))%2==1 then parts[#parts+1]=name end
         end
@@ -403,24 +432,38 @@ return function(mod)
         return table.concat(parts," + ")
     end
 
-    local function draw_pad(t,kind)
+    local function draw_pad(t,kind,weapon_id)
         local prefix="pad_"..kind
         local slot=prefix.."_preset"
-        local changed,value=imgui.combo(t[slot].."###WB14_"..prefix,mod.cfg[slot],t[prefix.."_opts"])
-        if changed then mod.cfg[slot]=value end
-        if mod.cfg[slot]==4 then
+        local current=key.pad_get(slot,weapon_id)
+        local options=t[prefix.."_opts"]
+        local shown=current
+        if weapon_id then
+            local with_global={t.follow_global}
+            for _,option in ipairs(options) do with_global[#with_global+1]=option end
+            options=with_global
+            shown=current and current+1 or 1
+        end
+        local changed,value=imgui.combo(t[slot]..(weapon_id and ("###WB14_"..prefix.."_"..weapon_id) or ("###WB14_"..prefix)),shown,options)
+        if changed then
+            if weapon_id then
+                if value==1 then key.pad_reset(kind,weapon_id);current=key.pad_get(slot)
+                else current=value-1;key.pad_set(slot,current,weapon_id) end
+            else current=value;key.pad_set(slot,current) end
+        end
+        if current==4 then
             local field=prefix.."_mask"
             for i,name in ipairs(t.pad_actions) do
                 local bit=2^(i-1)
-                local mask=mod.cfg[field]
+                local mask=key.pad_get(field,weapon_id)
                 local selected=math.floor(mask/bit)%2==1
-                local clicked=imgui.checkbox(name.."###WB14_"..field..i,selected)
+                local clicked=imgui.checkbox(name.."###WB14_"..field..tostring(weapon_id or "global")..i,selected)
                 if clicked and mask~=bit then
-                    mod.cfg[field]=mask+(selected and -bit or bit)
+                    key.pad_set(field,mask+(selected and -bit or bit),weapon_id)
                     changed=true
                 end
             end
-            imgui.text(key.pad_label(t,kind))
+            imgui.text(key.pad_label(t,kind,weapon_id))
         end
         if changed then key.release_required=true end
         return changed
@@ -445,6 +488,9 @@ return function(mod)
             imgui.text(t.weapon_keys_title.." ("..wp..")")
             if draw_slot(t,"boost_key",t.boost_key,"WpBoost",false,wp) then changed=true end
             if draw_slot(t,"driver_key",t.driver_key,"WpDriver",false,wp) then changed=true end
+            imgui.text(t.weapon_pad_title.." ("..wp..")")
+            if draw_pad(t,"boost",wp) then changed=true end
+            if draw_pad(t,"driver",wp) then changed=true end
         end
         local uc=key.conflict("ui_toggle_key")
         if uc then
