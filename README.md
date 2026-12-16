@@ -1,5 +1,7 @@
 # WB14 1.2.2 测试版
 
+[MIT License](LICENSE) · [适用范围](CONTRIBUTING.md#开源许可)
+
 [参与开发](CONTRIBUTING.md) · [14 武器认领](docs/registry/weapons.csv) · [SDK 与独立测试包](bench/DEVELOP.md) · [Agent 指南](AGENTS.md)
 
 > **v1.2.2-test 全量预发布** 已撤回新招式登记和派生提示试验。修订 B、C 在使用一闪时出现闪退，请勿混装。保留增幅 HUD 和招式操作。
