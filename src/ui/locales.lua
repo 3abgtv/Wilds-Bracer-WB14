@@ -9,7 +9,7 @@ return function(mod)
             enabled="Enable Mod",
             language="Language / 语言",
             hud_show="Show Boost Gauge HUD",
-            native_hud_opt="Use Native GUI025000 Boost HUD (Auto-Fallback)",
+
             gauntlet_model_opt="Show Physical Boost Bracer Model & EFX",
             boost_audio_opt="Enable Test new audio (select banks below)",
             hud_scale="HUD Scale",
@@ -81,7 +81,7 @@ return function(mod)
             enabled="启用 MOD",
             language="语言 / Language",
             hud_show="显示增幅能量 HUD",
-            native_hud_opt="启用原生 GUI025000 增幅 HUD（失败自动回退）",
+
             gauntlet_model_opt="显示增幅护腕实体模型与特效",
             boost_audio_opt="启用新音效测试（下方选择音库）",
             hud_scale="HUD 缩放",

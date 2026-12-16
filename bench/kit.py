@@ -129,6 +129,8 @@ def pack(key, release, generated=False):
     seen = set()
     with zipfile.ZipFile(release) as z:
         for name in z.namelist():
+            if name.startswith(("reframework/images/WB14_HUD/","reframework/images/WB14_HUD_CB/")):
+                continue
             owner = family(name)
             if name=="modinfo.ini" or name=="reframework/autorun/wb14_all_weapons_boost.lua":
                 continue
@@ -154,6 +156,8 @@ def pack(key, release, generated=False):
                 changed=fn(source)
                 require(source!=changed,"Empty refinement")
                 files[dest]=changed.encode()
+    if meta.get("engine_src"):
+        files[dest]=build.native_only_engine(files[dest])
     if key not in ("wp03","wp09","wp10"):
         additions=local_resources(key,reserved,seen)
         missing={path for owner,path in reserved.values() if owner==key}-{n.casefold() for n in additions}
