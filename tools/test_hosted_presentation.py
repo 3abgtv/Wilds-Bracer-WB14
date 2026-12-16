@@ -85,18 +85,18 @@ for mode in ('cold9','cold3'):
    cb.alive=true
    ls.alive=true;ls.cache.hunter=mod.cache.hunter
    ls.boost.initialized=true;ls.boost.ready=true;ls.boost.current_state={};ls.boost.visible=i==3
-   assert(not cb.hud.registered and not ls.hud.registered)
+   assert(not mod.native_hud.reserves_main())
    for j=1,500 do
      now=now+.016
      ls.boost.draw_hud();cb.boost.draw_hud()
      for _,pair in ipairs(callbacks) do pair[2]() end
    end
    assert(not cb.hud.error and not ls.hud.error,ls.hud.error or cb.hud.error)
-   tick(6,.05)
-   assert(mod.native_hud.is_drawing() and mod.native_hud.reserves_main(),mod.native_hud.stats.state)
-   assert(cb.stats.hud.images_loaded==0 and ls.stats.hud.images_loaded==0)
-   assert(cb.stats.hud.draw_calls==0 and ls.stats.hud.draw_calls==0)
-   print(i,mod.native_hud.stats.state,mod.native_hud.stats.controls)
+   if i==3 then assert(ls.stats.hud.images_loaded==652 and ls.stats.hud.draw_calls>0)
+   else assert((ls.stats.hud.draw_calls or 0)==0) end
+   if i==9 then assert(cb.stats.hud.images_loaded==795 and cb.stats.hud.draw_calls>0)
+   else assert((cb.stats.hud.draw_calls or 0)==0) end
+   print(i,mod.hud.surface_ready(),cb.hud.visible(),cb.stats.hud.images_loaded,cb.stats.hud.draw_calls,cb.hud.error)
  end
  """
  rt.execute(header+'\n'+chunk)

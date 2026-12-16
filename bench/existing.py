@@ -74,7 +74,6 @@ def run(build, args):
     for wp in (3,9,10):
         rt = runtime(lua54)
         for name, src in engines.items():
-            src=build.native_only_engine(src.encode()).decode()
             rt.execute("package.preload['wb14."+name+"_engine']=function(...)\n"+src+"\nend")
         header = m["MOCK_HEADER"].replace("local wpType=10",f"local wpType={wp}")
         test = root/"tests"/f"wp{wp:02}_host.lua"

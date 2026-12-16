@@ -207,7 +207,8 @@ return function(mod)
         elseif ui.tab==4 then
             local ch,vh=imgui.checkbox(t.hud_show.."###WB14_ST_HudShow",cfg.boost_hud)
             if ch then cfg.boost_hud=vh; dirty=true end
-            imgui.text("Beta GUI025000 | "..tostring(mod.stats.hud.state))
+            local cnh,vnh=imgui.checkbox((t.native_hud_opt or "Native GUI025000 HUD").."###WB14_ST_NativeHud",cfg.native_hud~=false)
+            if cnh then cfg.native_hud=vnh; dirty=true end
             local cgm,vgm=imgui.checkbox((t.gauntlet_model_opt or "Physical Gauntlet Model").."###WB14_ST_GauntletModel",cfg.gauntlet_model~=false)
             if cgm then cfg.gauntlet_model=vgm; dirty=true end
             if mod.weapons[3] then
@@ -224,6 +225,8 @@ return function(mod)
                 local ch,vh=imgui.checkbox((zh and "HUD 音效" or "HUD audio").."###WB14_HAudio",req.hud)
                 if ch then req.hud=vh;cfg.audio_hud=vh;dirty=true end
             end
+            local cui,vui=imgui.checkbox((t.ui_hint_show or "Show UI Key Hint").."###WB14_ST_UIHint",cfg.ui_show_hint~=false)
+            if cui then cfg.ui_show_hint=vui; dirty=true end
             local cs,vs=imgui.slider_float(t.hud_scale.."###WB14_ST_HudScale",cfg.hud_scale or 0.85,0.3,2.0)
             if cs then cfg.hud_scale=vs; dirty=true end
             local cx,vx=imgui.slider_float((t.hud_x_label or "HUD Position X").."###WB14_ST_HudX",cfg.hud_x or 0.5,0.0,1.0)
@@ -263,14 +266,9 @@ return function(mod)
                 imgui.text(string.format("UI Key Auto: %s | scannedGame=%s (%d keys)",
                     mod.hotkey.name(info.key),tostring(info.scanned_game),info.game_keys_count or 0))
             end
-            imgui.text(string.format("%s: %d | GUI025000 | v%s",t.status_errors,mod.stats.errors or 0,tostring(mod.VERSION)))
+            imgui.text(string.format("%s: %d | HUD images: %d | v%s",t.status_errors,mod.stats.errors or 0,mod.hud.images_loaded or 0,tostring(mod.VERSION)))
             local nhs=mod.stats and mod.stats.native_hud
             if nhs then imgui.text(string.format("NativeHUD: state=%s drawing=%s ctrls=%d%s",tostring(nhs.state),tostring(nhs.drawing),nhs.controls or 0,nhs.error and (" err="..tostring(nhs.error)) or "")) end
-            if nhs then
-                imgui.text(string.format("GUI025000: %s / %s / retries %d",nhs.binding or "-",nhs.factory or "-",nhs.retries or 0))
-                local issue=nhs.frame_error or nhs.state_error or nhs.missing
-                if issue then imgui.text(tostring(issue)) end
-            end
             local gms=mod.stats and mod.stats.gauntlet_model
             if gms then imgui.text(string.format("Gauntlet3D: state=%s visible=%s clips=%d%s",tostring(gms.state),tostring(gms.visible),gms.deploys or 0,gms.error and (" err="..tostring(gms.error)) or "")) end
             local cam=mod.presentation.stats
