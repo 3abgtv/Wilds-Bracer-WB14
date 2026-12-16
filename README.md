@@ -1,5 +1,7 @@
 # WB14 bench · 武器开发工作台
 
+[MIT License](LICENSE) · [适用范围](CONTRIBUTING.md#开源许可)
+
 这里是给贡献者的开发分支。想安装模组请到 [main 的安装说明](https://github.com/OranImp/Wilds-Bracer-WB14/tree/main) 或 [预发布列表](https://github.com/OranImp/Wilds-Bracer-WB14/releases)。
 
 **目标**　用仓库内的真实 L0 开发独立武器插件，提交可直接审查的 `main` PR。SDK 版本为 1.0.0，工具已同步进入 main，公开素材基线为 [v1.2.2-test · e9ca84f](https://github.com/OranImp/Wilds-Bracer-WB14/commit/e9ca84fc5d578e708deb8b2c690c622eb34e3d4f)。当前主线包含太刀 wp03、盾斧 wp09、操虫棍 wp10。新武器优先采用 wp10 的原生插件结构。
