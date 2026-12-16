@@ -19,7 +19,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install Lua runtimes
-        run: python -m pip install --only-binary=:all: -r bench/requirements.txt
+        run: |
+          python -m pip install --only-binary=:all: -r bench/requirements.txt
       - name: Check SDK, claims, resources and new plugins
         run: python -B bench/kit.py audit
       - name: Test existing weapons and generator
