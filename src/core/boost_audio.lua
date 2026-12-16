@@ -45,8 +45,8 @@ return function(mod)
     mod.boost_audio=ba
     mod.stats.boost_audio=ba.stats
 
-    -- Opt in per session, never preload a native bank from a saved setting.
-    ba.request={gauntlet=false,hud=false}
+    -- Preserve explicit opt-outs. Still wait for a stable local hunter before loading.
+    ba.request={gauntlet=mod.cfg.audio_arm~=false,hud=mod.cfg.audio_hud~=false}
     if mod.cfg.audio_trial_once then
         mod.cfg.audio_trial_once=false
         if mod.save_config() then
@@ -164,7 +164,7 @@ return function(mod)
         ba.container=nil
         ba.template=nil
         ba.ready=false
-        ba.last_serial=nil
+        ba.last_clip=nil;ba.last_serial=nil
         ba.last_active=false
         ba.seen_serials={}
         ba.stats.ready=false
@@ -346,6 +346,19 @@ return function(mod)
             ba.frames=ba.frames+1
             if ba.frames<30 or now-ba.since<2 then return end
             prepare(now,s)
+
+            -- Dispatch on the main update, never from native damage/enter hooks.
+            local clip=mod.motion_player and mod.motion_player.active
+            if s.weapon_id=="wp10" and clip and ba.last_clip~=clip then
+                local cue=clip.stage=="spiral" and "boost_charge" or
+                    (clip.stage=="kinsect_slash" and "boost_pulse")
+                if cue and now-clip.commit_clock<0.25 and ba.is_ready("gauntlet") then
+                    ba.last_clip=clip
+                    if ba.trigger(cue,{channel="wp10_move"}) then
+                        ba.stats.move_plays=(ba.stats.move_plays or 0)+1
+                    end
+                end
+            elseif not clip then ba.last_clip=nil end
 
             -- Non-hosted weapons (wp10 & future 11 weapons) get automatic ignition/expiry audio transitions
             if not s.hosted then

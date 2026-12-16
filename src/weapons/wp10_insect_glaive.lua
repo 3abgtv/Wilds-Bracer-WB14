@@ -16,12 +16,11 @@ return function(mod)
         action_map={},
         slot=1,
         aerial_speed=1.20,
-        tornado_mv=1.686,     -- 01_操虫棍.csv: 增幅飞圆斩 118 / 70
-        desc_slash_mv=1.125,  -- 01_操虫棍.csv: 增幅强化急袭斩 162 / 144
-        thrust_mv=1.262,      -- 01_操虫棍.csv: 增幅强化急袭突刺 135 / 107
-        aerial_slash_mv=1.333,-- 01_操虫棍.csv: 增幅强化跳跃斩 56 / 42
-        spiral_mv=0.674,      -- 01_操虫棍.csv: 增幅相杀大车轮 97 / cHoldAttackSuper(144)
-        kinsect_combo_mv=1.40,-- 01_操虫棍.csv: 猎虫连斩 117 / cBatonSSlashSuper(84)
+        tornado_mv=mod.rules.demo.wp10.tornado,
+        thrust_mv=mod.rules.demo.wp10.thrust,
+        aerial_slash_mv=mod.rules.demo.wp10.jump,
+        spiral_mv=mod.rules.demo.wp10.spiral,
+        kinsect_combo_mv=mod.rules.demo.wp10.combo,
         stats={
             gestures=0, spirals=0, kinsect_slashes=0,
             spiral_hits=0, kinsect_hits=0, carriers_mapped=0,
@@ -144,7 +143,8 @@ return function(mod)
             carrier=carrier,
             reenter=opts.reenter==true,
             start_frame=opts.start_frame or 0.0,
-            blend_in=opts.blend_in or 4.0,
+            exit_to_idle=(stageName=="spiral" or stageName=="kinsect_slash") and p.action_map.cIdle or nil,
+            blend_in=opts.blend_in or (stageName=="kinsect_slash" and 8.0 or 6.0),
             blend_out=opts.blend_out or 5.0,
             root_rate=opts.root_rate or {1.0,1.0,1.0},
             ex_window=(stageName=="spiral" or stageName=="kinsect_slash") and ("wp10_"..stageName) or nil,
@@ -222,7 +222,31 @@ return function(mod)
         p.stats.multi_extracts=p.stats.multi_extracts+1
     end
 
+    -- Key by the unmodified retail attack packet, never by number of hits:
+    -- missing a swing or hitting several targets must not advance the preset.
+    local stops={spiral={},kinsect_slash={}}
+    local function bind_stops()
+        local ids={}
+        for _,name in ipairs({"W_SLASH_00","W_SLASH_01","W_SLASH_02","SLASH_10",
+            "INVALID","THRUST_03","THRUST_02"}) do
+            ids[name]=mod.try_bind_enum("app.PlayerDef.HIT_STOP_TYPE_Fixed",name)
+        end
+        local function map(stage,mv,from,to)
+            if ids[from]~=nil and ids[to]~=nil then
+                stops[stage][mv]={from=ids[from],value=ids[to],name=to,disable=to=="INVALID"}
+            end
+        end
+        -- Retail request IDs 29,31,32(x3),33 -> Beta 906,907,908,909.
+        map("spiral",32,"W_SLASH_02","W_SLASH_01")
+        map("spiral",12,"W_SLASH_01","INVALID")
+        map("spiral",18,"W_SLASH_00","INVALID")
+        map("spiral",46,"SLASH_10","THRUST_03")
+        -- Current EX024 uses 915 and 924..927, not EX012's 916..919.
+        map("kinsect_slash",12,"W_SLASH_00","THRUST_02")
+        map("kinsect_slash",24,"W_SLASH_01","THRUST_02")
+    end
     function p.install(m)
+        bind_stops()
         -- Hook Descending Thrust landing & Kinsect extract penetrate for multi-extract enhancement during Boost
         local mPen=mod.try_bind_method("app.Wp10Action.cInsectAttackPenetrate","doEnter")
         if mPen then
@@ -291,6 +315,7 @@ return function(mod)
     end
 
     function p.trigger_kinsect_slash()
+        if not mod.boost.is_active() or mod.boost.paused then return false end
         ensure_actions()
         local carrier=p.action_map["cBatonSSlashSuper"] and "cBatonSSlashSuper" or (p.action_map["cBatonSpinSlashSuper"] and "cBatonSpinSlashSuper" or "cIdle")
         return play_ex(24,150,"kinsect_slash",carrier,{reenter=carrier~="cIdle",
@@ -317,18 +342,41 @@ return function(mod)
         p.stats.offsets=p.stats.offsets+1
     end
 
+    -- Exclude other hits (including insects) during the same animation.
+    local carriers={spiral={[32]=true,[12]=true,[18]=true,[46]=true},
+                    kinsect_slash={[12]=true,[24]=true}}
     function p.get_damage_mod(m,hit,atk,boosted)
-        if p.state.stage=="spiral" then
-            return {mv_scale=p.spiral_mv,skip_base_boost=true}
-        elseif p.state.stage=="kinsect_slash" then
-            return {mv_scale=p.kinsect_combo_mv,skip_base_boost=true}
+        local stage=p.state.stage
+        if stage=="spiral" or stage=="kinsect_slash" then
+            local clip=mod.motion_player.active
+            if not clip or clip.stage~=stage then return nil end
+            local layer=mod.cache.layer
+            if not layer or layer:call("get_MotionBankID")~=clip.bank_id or
+                layer:call("get_MotionID")~=clip.mot_id then return nil end
+            local mv=atk:get_field("_Attack")
+            if not carriers[stage][mv] then return nil end
+            local mapped=stops[stage][mv]
+            if mapped and atk:get_field("_HitStopTypeFixed")~=mapped.from then return nil end
+            return {mv_scale=stage=="spiral" and p.spiral_mv or p.kinsect_combo_mv,
+                skip_base_boost=true,hitstop_map=stops[stage]}
         end
         if not boosted then return nil end
         local _,_,_,short=mod.current_action(mod.cache.hunter)
-        if TORNADO_CLASSES[short] then
+        if short=="cBatonSpinSlashSuper" then
             return {mv_scale=p.tornado_mv,skip_base_boost=true}
         elseif DESC_SLASH_CLASSES[short] then
-            return {mv_scale=p.desc_slash_mv,skip_base_boost=true}
+            local mv=atk:get_field("_Attack")
+            local target=mod.rules.demo.wp10.desc_hits[mv]
+            if short=="cHoldAttackSuper" and target then
+                return {mv_scale=target/mv,skip_base_boost=true}
+            end
+            -- Keep the native charge reduction if it is already baked in.
+            if short=="cHoldAttackSuper" then
+                for base,value in pairs(mod.rules.demo.wp10.desc_hits) do
+                    if math.abs(mv-base*.6)<.001 then return {mv_scale=value/base,skip_base_boost=true} end
+                end
+            end
+            return nil
         elseif short=="cBatonJDiveAttack" then
             return {mv_scale=p.thrust_mv,skip_base_boost=true}
         elseif AERIAL_SLASH_CLASSES[short] then
@@ -363,6 +411,7 @@ return function(mod)
     end
 
     function p.on_tick(m,now)
+        if mod.boost.paused then return end
         sync_handling()
         local act,cat,idx,short=mod.current_action(mod.cache.hunter)
         local layer=mod.cache.layer
@@ -459,6 +508,9 @@ return function(mod)
     end
 
     function p.draw_menu(m,t)
+        local ds=mod.damage
+        imgui.text(string.format("Beta hit stop: %d applied, %d unmatched, last %s",
+            ds.stop_applied or 0,ds.stop_unmatched or 0,ds.stop_last or "-"))
         imgui.text(string.format("Bank %d Ready: %s | Carriers: %d | 3-Extract: %s | Stage: %s",
             p.bank_id,tostring(p.ready),p.stats.carriers_mapped or 0,tostring(p.state.triple_up),tostring(p.state.stage or "idle")))
         imgui.text(string.format("Gestures %d | Spirals %d (hits %d) | KinsectCombo %d (hits %d) | Offsets %d | MultiExtract %d | AerialBoost %d",

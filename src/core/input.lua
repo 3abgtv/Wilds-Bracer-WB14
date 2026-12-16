@@ -170,6 +170,8 @@ return function(mod)
             local aidTD=sdk.find_type_definition and sdk.find_type_definition("ace.ACTION_ID")
             if mEnter then
                 sdk.hook(mEnter,function(args)
+                    local st=thread.get_hook_storage()
+                    st.wb14_enter=nil
                     if not mod.alive or not mod.cfg.enabled then return end
                     local h=sdk.to_managed_object(args[2])
                     if not mod.input_weapon_is_current(h) then return end
@@ -183,8 +185,30 @@ return function(mod)
                             cat=args[3]._Category; aidx=args[3]._Index
                         end
                     end)
-                    inp.on_action_enter(cat,aidx,nil)
-                end,function(ret) return ret end)
+                    local pending=mod.motion_player and mod.motion_player.pending
+                    if pending then
+                        st.wb14_enter={hunter=h,cat=cat,idx=aidx,pending=pending}
+                    else
+                        inp.on_action_enter(cat,aidx,nil)
+                    end
+                end,function(ret)
+                    -- The game's enter routine sets the stock clip. Commit our
+                    -- replacement afterwards so it cannot overwrite frame zero.
+                    local st=thread.get_hook_storage()
+                    local e=st.wb14_enter
+                    st.wb14_enter=nil
+                    if e and mod.alive and mod.cfg.enabled and mod.same(e.hunter,mod.cache.hunter) then
+                        if mod.motion_player.pending==e.pending then
+                            local short=nil
+                            if e.cat==nil or e.idx==nil then
+                                local _,_,_,cur=mod.current_action(e.hunter)
+                                short=cur
+                            end
+                            inp.on_action_enter(e.cat,e.idx,short)
+                        end
+                    end
+                    return ret
+                end)
                 inp.hook_installed=true
             end
         end

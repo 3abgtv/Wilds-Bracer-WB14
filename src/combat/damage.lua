@@ -4,11 +4,19 @@ local initialize=(function()
 -- Shared safe attack parameter cloning & Boost modifier pipeline (never mutates original cAttackParamPl).
 return function(mod)
     local d={installed=false,copies={},pending={},hits=0,modified=0}
+    local recent,cursor={},0
     mod.damage=d
     mod.stats.damage=d
 
     local function shallow_clone_attack(src)
         if not src then return nil end
+        -- Preserve inherited fields including native impact feedback, without
+        -- enumerating and rewriting every attack field on every contact.
+        local ok,owned=pcall(function() return src:call("MemberwiseClone()") end)
+        if ok and owned and not mod.same(src,owned) then
+            d.native_clones=(d.native_clones or 0)+1
+            return owned:add_ref()
+        end
         local okI,copy=pcall(function() return sdk.create_instance("app.cAttackParamPl") end)
         if not (okI and copy) then return nil end
         pcall(function() copy:call(".ctor") end)
@@ -62,22 +70,57 @@ return function(mod)
                     if okP then pmod=res end
                 end
                 if not (boosted or pmod) then return end
-                local mvScale=(pmod and pmod.mv_scale or 1.0)*(boosted and (pmod and pmod.skip_base_boost and 1.0 or (mod.DEV.boost_damage_multiplier or 1.05)) or 1.0)
-                if math.abs(mvScale-1.0)<0.001 and not (pmod and pmod.stun_scale) and not boosted then return end
+                local mvScale=pmod and pmod.mv_scale or 1
+                if mvScale==1 and not (pmod and pmod.hitstop_map) then return end
                 local copy=shallow_clone_attack(atk)
                 if not copy then return end
                 local okM,baseAtk=pcall(function() return atk:get_field("_Attack") end)
                 if okM and mod.valid(baseAtk) then
-                    pcall(function() copy:set_field("_Attack",math.floor(mod.rules.physical(baseAtk,mvScale)+0.5)) end)
+                    pcall(function() copy:set_field("_Attack",mod.rules.physical(baseAtk,mvScale)) end)
                 end
-                if boosted then
-                    for _,fld in ipairs({{"_PartsRate",mod.DEV.boost_parts_rate or 1.2},{"_TearRate",mod.DEV.boost_wound_rate or 1.2},{"_Stun",mod.DEV.boost_stun_rate or 1.2}}) do
-                        local okF,fv=pcall(function() return atk:get_field(fld[1]) end)
-                        if okF and mod.valid(fv) then pcall(function() copy:set_field(fld[1],fv*fld[2]) end) end
+                local preset
+                if pmod and pmod.hitstop_map then
+                    local candidate=pmod.hitstop_map[baseAtk]
+                    if candidate then
+                        local read,original=pcall(atk.get_field,atk,"_HitStopTypeFixed")
+                        if read and original==candidate.from then
+                            local ok,changed=pcall(function()
+                                copy:set_field("_HitStopTypeFixed",candidate.value)
+                                copy:set_field("_HitStopIgnoreResponse",false)
+                                copy:set_field("_IsDisableHitStop",candidate.disable)
+                                return copy:get_field("_HitStopTypeFixed")==candidate.value
+                            end)
+                            if ok and changed then preset=candidate
+                            else
+                                d.stop_unmatched=(d.stop_unmatched or 0)+1
+                                return
+                            end
+                        end
                     end
                 end
-                d.copies[mod.address(copy)]={copy=copy,source=atk,hunter=h}
-                pcall(function() hit:set_field("<AttackData>k__BackingField",copy) end)
+                local primary,secondary="<AttackData>k__BackingField","<DamageAttackData>k__BackingField"
+                local same=false
+                pcall(function() same=mod.same(hit:get_field(secondary),atk) end)
+                local wrote=pcall(function()
+                    hit:set_field(primary,copy)
+                    if same then hit:set_field(secondary,copy) end
+                end)
+                if not wrote then
+                    pcall(function() hit:set_field(primary,atk) end)
+                    if same then pcall(function() hit:set_field(secondary,atk) end) end
+                    return
+                end
+                if preset then
+                    d.stop_applied=(d.stop_applied or 0)+1;d.stop_last=preset.name
+                elseif pmod and pmod.hitstop_map then
+                    d.stop_unmatched=(d.stop_unmatched or 0)+1
+                end
+                cursor=cursor%128+1
+                local old=recent[cursor]
+                if old and d.copies[old.addr]==old then d.copies[old.addr]=nil end
+                local record={addr=mod.address(copy),copy=copy,source=atk,hunter=h}
+                recent[cursor]=record
+                d.copies[record.addr]=record
                 d.modified=d.modified+1
                 st.wb14_dmg={hit=hit,copy=copy,source=atk}
             end,function(ret)

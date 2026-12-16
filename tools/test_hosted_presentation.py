@@ -14,8 +14,20 @@ for mode in ('cold9','cold3'):
  header=(MOCK_HEADER.replace('local wpType=10','local wpType='+{'cold3':'3','cold9':'9'}.get(mode,'10')))
  header=header.replace('Font={new=function() return {}','Font={new=function() return {measure=function() return 22,16 end}').replace("register=function(i,p) d2dInitCb=i;", "register=function(i,p) callbacks[#callbacks+1]={i,p};d2dInitCb=i;")
  rt.globals().callbacks=rt.table()
+ header=header.replace('local savedFiles={["wb14_all_config.json"]={boost_audio=false}}','local savedFiles={["wb14_all_config.json"]={boost_audio=true}}')
  chunk='mod=(function()\n'+main+'\nend)()\n'+TESTS.split('-- 1. Bootstrap')[0]+"""
  mod.cfg.native_hud=false;nativeMockEnabled=true;tick(30,.1)
+ local engine=mod.weapons[wpType].engine
+ engine.boost.paused=false
+ mod.boost.paused=false;mod.boost.hosted_view.paused=false
+ local snap=mod.presentation.active_state()
+ snap.paused=false
+ for i=1,45 do now=now+.06;mod.boost_audio.sync(now,snap) end
+ assert(mod.boost_audio.is_ready("gauntlet") and mod.boost_audio.is_ready("hud"))
+ assert(mod.weapon_host.route_gauntlet_audio("on_arm",71,1))
+ assert(mod.weapon_host.route_gauntlet_audio("on_flash",71,2))
+ mod.boost_audio.sync(now+.016,snap)
+ assert(mod.boost_audio.stats.verified>=2)
  local ls=mod.weapons[3].engine
  if wpType==3 then
     assert(mod.action_guide==nil)

@@ -212,8 +212,10 @@ return function(mod)
 
         -- Chain cleanly from an active clip without snapping back to idle first
         if mp.active then
-            restore_root(mp.active)
+            local old=mp.active
+            restore_root(old)
             mp.active=nil
+            if old.spec.on_finished then pcall(old.spec.on_finished,"chain") end
         end
         mp.pending=nil
 
@@ -260,7 +262,7 @@ return function(mod)
                 local _,_,_,curShort=mod.current_action(mod.cache.hunter)
                 if curShort==s.carrier_short then
                     s.wait_ticks=(s.wait_ticks or 0)+1
-                    apply_motion(layer,s.bank_id,s.mot_id,s.start_frame,0.0)
+                    apply_motion(layer,s.bank_id,s.mot_id,s.start_frame,s.spec.blend_in or 5.0)
                     return s.start_frame,false
                 end
             end
@@ -288,7 +290,17 @@ return function(mod)
         if s then
             restore_root(s)
             local layer=mod.cache.layer
-            if blendOut and layer and s.prev_bank and s.prev_bank~=s.bank_id then
+            if blendOut and s.spec.exit_to_idle and layer and
+                layer:call("get_MotionBankID")==s.bank_id and layer:call("get_MotionID")==s.mot_id then
+                -- Never rewind the underlying attack to frame 0 on completion.
+                if reason=="completed" and mod.same(s.hunter,mod.cache.hunter) then
+                    local _,_,_,short=mod.current_action(s.hunter)
+                    if short==s.carrier_short then
+                        local idle=s.spec.exit_to_idle
+                        mp.request_action(idle.cat,idle.idx)
+                    end
+                end
+            elseif blendOut and layer and s.prev_bank and s.prev_bank~=s.bank_id then
                 local bid=layer:call("get_MotionBankID")
                 local mid=layer:call("get_MotionID")
                 if bid==s.bank_id and mid==s.mot_id then

@@ -91,8 +91,10 @@ return function(mod)
         local hunter=p and p:call("get_Character")
         local wpType,handling=read_handling(hunter)
         local c=mod.cache
+        c.pm=pm
 
         if not hunter or wpType==nil then
+            mod.boost.leave(mod.active_plugin,false)
             if mod.active_plugin then mod.teardown_active("no_hunter") end
             mod.cache={}
             return false
@@ -107,6 +109,7 @@ return function(mod)
 
         local changed=(not mod.same(c.hunter,hunter)) or (c.wp_type~=wpType) or (not mod.same(c.handling,handling))
         if changed then
+            mod.boost.leave(mod.active_plugin,mod.same(c.hunter,hunter) and c.wp_type~=wpType)
             mod.teardown_active("weapon_change")
             c.hunter=hunter;c.player=p;c.go=go;c.motion=motion;c.layer=layer
             c.weapon=weapon;c.handling=handling;c.wp_type=wpType;c.action_ctrl=ctrl
@@ -119,6 +122,7 @@ return function(mod)
                 mod.stats.player.active_name=plugin.name_zh or plugin.name or ("Wp"..tostring(wpType))
                 if plugin.on_activate then
                     local ok,err=pcall(plugin.on_activate,mod)
+                    mod.boost.enter(plugin)
                     if not ok then mod.fail("plugin.activate["..tostring(wpType).."]",err) end
                 end
             end

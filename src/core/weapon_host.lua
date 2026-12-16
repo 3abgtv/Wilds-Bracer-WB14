@@ -140,7 +140,7 @@ return function(mod)
         end
         function p.can_activate()
             local s=owned()
-            return not not (s and mod.cfg.enabled and s.phase=="inactive" and s.reserve>=((p.engine.DEV or {}).boost_cost or 100))
+            return not not (s and mod.cfg.enabled and not mod.boost.paused and not mod.boost.in_tent and not p.engine.boost.paused and s.phase=="inactive" and s.reserve>=((p.engine.DEV or {}).boost_cost or 100))
         end
         function p.set_boost(enable)
             local s=owned()

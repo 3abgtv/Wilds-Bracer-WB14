@@ -27,7 +27,7 @@ MOCK_HEADER = r'''
 local now=10.0
 os.clock=function() return now end
 log={info=function() end, error=function(s) end}
-local savedFiles={}
+local savedFiles={["wb14_all_config.json"]={boost_audio=false}}
 local function deepcopy(v)
     if type(v)~="table" then return v end
     local out={}
@@ -480,6 +480,14 @@ local mockMethods={
 }
 
 local enumVals={
+    ["app.PlayerDef.HIT_STOP_TYPE_Fixed.INVALID"]=0,
+    ["app.PlayerDef.HIT_STOP_TYPE_Fixed.W_SLASH_00"]=1,
+    ["app.PlayerDef.HIT_STOP_TYPE_Fixed.W_SLASH_01"]=2,
+    ["app.PlayerDef.HIT_STOP_TYPE_Fixed.W_SLASH_02"]=3,
+    ["app.PlayerDef.HIT_STOP_TYPE_Fixed.SLASH_10"]=4,
+    ["app.PlayerDef.HIT_STOP_TYPE_Fixed.THRUST_03"]=5,
+    ["app.PlayerDef.HIT_STOP_TYPE_Fixed.THRUST_02"]=6,
+
     ["app.AppActionDef.LAYER.BASE"]=0,
     ["app.HunterDef.PARRY_STATE.SUCCESS"]=1,
     ["app.HunterDef.PARRY_STATE.HIT"]=2,
@@ -792,23 +800,50 @@ notifyHook.pre({})
 assert(parryState==1 and mod.offset.triggers==1 and mod.active_plugin.stats.offsets==1, "Offset failed inside Spiral window")
 
 -- Verify makeActualAttackParam clones without mutating base attack data
-local baseAtk={_Attack=100,_PartsRate=1.0,_TearRate=1.0,_Stun=10.0, addr=8899}
+local baseAtk={_Attack=32,_HitStopTypeFixed=3,_PartsRate=1.0,_TearRate=1.0,_Stun=10.0, addr=8899}
+function baseAtk:call(k)
+    assert(k=="MemberwiseClone()")
+    local copy={addr=8900,get_address=function(self) return self.addr end,add_ref=function(self) return self end}
+    for f,v in pairs(self) do if f~="addr" then copy[f]=v end end
+    return copy
+end
 function baseAtk:get_field(k) return self[k] end
 function baseAtk:set_field(k,v) self[k]=v end
 local hitObj={addr=8898, ["<AttackData>k__BackingField"]=baseAtk, ["<DamageAttackData>k__BackingField"]=baseAtk}
+function hitObj:get_address() return self.addr end
 function hitObj:get_field(k) return self[k] end
 function hitObj:set_field(k,v) self[k]=v end
 local dmgHook=hooks["app.HunterCharacter::makeActualAttackParam"]
 dmgHook.pre({[2]=hunterObj,[3]=hitObj})
 assert(hitObj["<AttackData>k__BackingField"]~=baseAtk, "expected cloned attack param")
-assert(hitObj["<AttackData>k__BackingField"]._Attack==67, "expected 0.674x Spiral MV -> 67, got "..tostring(hitObj["<AttackData>k__BackingField"]._Attack))
-assert(baseAtk._Attack==100, "base AttackData must NOT be mutated!")
+assert(math.abs(hitObj["<AttackData>k__BackingField"]._Attack-32*97/144)<.0001, "DEMO contact ratio 97/144")
+assert(baseAtk._Attack==32, "base AttackData must NOT be mutated!")
+
+do
+ local k,d="<AttackData>k__BackingField","<DamageAttackData>k__BackingField"
+ assert(mod.damage.native_clones and hitObj[k]==hitObj[d] and not hitObj[k]._IsDisableHitStop)
+end
+local function check_stop(mv,src,dest)
+ local a={_Attack=mv,_HitStopTypeFixed=src,get_field=baseAtk.get_field,set_field=baseAtk.set_field,call=baseAtk.call}
+ local k="<AttackData>k__BackingField"
+ local h={addr=9981,[k]=a,get_address=hitObj.get_address,get_field=hitObj.get_field,set_field=hitObj.set_field}
+ dmgHook.pre({[2]=hunterObj,[3]=h})
+ if src==dest then assert(h[k]==a and a._Attack==mv);return end
+ local scale=mod.active_plugin.state.stage=="spiral" and 97/144 or 117/36
+ assert(math.abs(h[k]._Attack-mv*scale)<.0001)
+ assert(h[k]~=a and h[k]._HitStopTypeFixed==dest and a._HitStopTypeFixed==src)
+ assert((h[k]._IsDisableHitStop==true)==(dest==0) and motionSpeed==1)
+end
+check_stop(32,3,2);check_stop(32,3,2)
+check_stop(18,1,0);check_stop(12,2,0);check_stop(46,4,5)
+check_stop(32,1,1);check_stop(77,3,3)
 
 -- Chain LMB at frame >= 48 into Kinsect Slash Combo (ID 24) -> triggers multi-extract
 motionFrame=50.0; keyState[0x01]=true; tick(1, 0.016); keyState[0x01]=false; tick(1, 0.016)
 assert(curBankId==9600 and curMotId==24 and mod.active_plugin.state.stage=="kinsect_slash", "Kinsect Slash Combo chain failed")
 assert(trippleExtraSet and mod.active_plugin.stats.multi_extracts>=1)
 
+check_stop(12,1,6);check_stop(24,2,6)
 -- 6. 3-Extract + Boost Aerial Attack Speedup & Clean Reset
 curBankId=20; curMotId=120; mod.active_plugin.state.stage=nil
 tripleTimer=25.0; curActionShort="cSelfJump"; tick(1, 0.016)
@@ -957,6 +992,7 @@ assert(mod.input.peek()=="driver")
 local enterHook=hooks["app.HunterCharacter::doBaseActionEnter"]
 assert(enterHook, "doBaseActionEnter hook missing")
 enterHook.pre({[2]=hunterObj, [3]={_Category=3, _Index=5}})
+enterHook.post(nil)
 assert(mod.input.peek()==nil, "doBaseActionEnter (damage cat=3) did not invalidate buffered Driver")
 
 curActionShort="cIdle"; motionFrame=0; tick(1, 0.016)
@@ -999,6 +1035,9 @@ assert(not mod.boost.is_active() and mod.boost.state.reserve==300)
 assert(curBankId==20 and mod.motion_player.pending~=nil and mod.stats.motion_player.deferred>=1, "Expected deferred carrier commit before doEnter")
 curActionShort="cHoldAttackSuper"
 enterHook.pre({[2]=hunterObj, [3]={_Category=0, _Index=3}})
+assert(curBankId==20 and mod.motion_player.pending)
+curMotId=267
+enterHook.post(nil)
 assert(curBankId==9600 and curMotId==8 and mod.active_plugin.state.stage=="spiral" and mod.motion_player.pending==nil, "Deferred carrier did not commit on doBaseActionEnter")
 assert(mod.boost.is_active() and mod.boost.state.reserve==200)
 do
@@ -1007,6 +1046,7 @@ do
  local serial=b.serial
  assert(mod.active_plugin.trigger_spiral())
  enterHook.pre({[2]=hunterObj, [3]={_Category=0, _Index=3}})
+enterHook.post(nil)
  assert(b.serial==serial and b.remaining==3.25 and b.reserve==200)
  b.remaining=b.duration
 end
@@ -1021,6 +1061,7 @@ rootTransRate={x=1.6, y=1.0, z=1.8}
 keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false; tick(1, 0.016)
 assert(math.abs(rootTransRate.x-1.0)<1e-4 and math.abs(rootTransRate.z-1.0)<1e-4, "ActionRootTransRate was not normalized during Spiral")
 motionFrame=273.0; tick(1, 0.016)
+assert(curActionShort=="cIdle" and curMotId~=267,"completion must not restart the carrier")
 assert(mod.active_plugin.state.stage==nil and math.abs(rootTransRate.x-1.6)<1e-4 and math.abs(rootTransRate.z-1.8)<1e-4, "ActionRootTransRate was not restored on completion")
 assert(mod.stats.motion_player.root_restores>=1)
 
@@ -1040,6 +1081,7 @@ rootTransRate={x=1.6, y=1.0, z=1.8}
 keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false; tick(1, 0.30)
 assert(math.abs(rootTransRate.z-1.0)<1e-4)
 enterHook.pre({[2]=hunterObj, [3]={_Category=3, _Index=5}}) -- damage hit interruption
+enterHook.post(nil)
 assert(mod.active_plugin.state.stage==nil and math.abs(rootTransRate.x-1.6)<1e-4 and math.abs(rootTransRate.z-1.8)<1e-4, "Damage interrupt did not restore root rate")
 
 mod.boost.deactivate(false, "stowed_test")
@@ -1117,6 +1159,7 @@ assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="chord" and mod.dod
 assert(evalCmd(103, true)==false and evalCmd(110, false)==true and evalCmd(111, false)==true, "Expected DODGE_ATTACK_03 & ATTACK_SP_02 forced true")
 assert(mod.stats.dodge_delay.chord_upgraded>=1)
 enterHook.pre({[2]=hunterObj, [3]={_Category=2, _Index=1}})
+enterHook.post(nil)
 assert(mod.dodge_delay.state==nil, "Expected chord state cleared on action entry")
 keyState[0x20]=false; padState[2]=false; tick(1, 0.016)
 
@@ -1128,6 +1171,7 @@ tick(1, 0.045) -- 61ms elapsed (>= 60ms)
 assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="fallback_dodge", "Expected fallback_dodge after 60ms")
 assert(evalCmd(103, false)==true and mod.stats.dodge_delay.fallback_dodges>=1, "Expected fallback DODGE command true")
 enterHook.pre({[2]=hunterObj, [3]={_Category=2, _Index=1}})
+enterHook.post(nil)
 assert(mod.dodge_delay.state==nil and evalCmd(103, false)==false, "Fallback dodge did not clear cleanly on enter")
 
 -- 30. ATTACK_SP already held before Space -> zero delay
@@ -1176,7 +1220,7 @@ local tAtk={_Attack=100,_PartsRate=1.0,_TearRate=1.0,_Stun=0.0,addr=9911,get_fie
 local tHit={addr=9912,["<AttackData>k__BackingField"]=tAtk,["<DamageAttackData>k__BackingField"]=tAtk,get_field=function(s,k) return s[k] end,set_field=function(s,k,v) s[k]=v end}
 mod.active_plugin.state.stage=nil; curActionShort="cBatonSpinSlashSuper"
 dmgHook.pre({[2]=hunterObj,[3]=tHit})
-assert(tHit["<AttackData>k__BackingField"]._Attack==169, "Expected 1.686x Tornado Slash MV -> 169, got "..tostring(tHit["<AttackData>k__BackingField"]._Attack))
+assert(math.abs(tHit["<AttackData>k__BackingField"]._Attack-100*118/70)<.0001, "DEMO contact ratio 118/70")
 assert(mod.boost.grant_counter("iai", 50, 0.25) and mod.stats.boost.counter_rewards>=1)
 disableDefaultMergedMkb=true
 keyState[0x20]=true; tick(1, 0.016)
@@ -1220,11 +1264,12 @@ assert(mod.motion_player.pending and mod.motion_player.pending.target_cat==2 and
 assert((mod.stats.motion_player.carrier_requests or 0)==reqsBefore+1)
 curActionShort="cHoldAttackSuper"
 enterHook.pre({[2]=hunterObj, [3]={_Category=2, _Index=22}})
+enterHook.post(nil)
 assert(curBankId==9600 and curMotId==8 and mod.active_plugin.state.stage=="spiral")
-local tAtkS={_Attack=100,_PartsRate=1.0,_TearRate=1.0,_Stun=0.0,addr=9915,get_field=function(s,k) return s[k] end,set_field=function(s,k,v) s[k]=v end}
+local tAtkS={_Attack=32,_HitStopTypeFixed=3,_PartsRate=1.0,_TearRate=1.0,_Stun=0.0,addr=9915,get_field=function(s,k) return s[k] end,set_field=function(s,k,v) s[k]=v end}
 local tHitS={addr=9916,["<AttackData>k__BackingField"]=tAtkS,["<DamageAttackData>k__BackingField"]=tAtkS,get_field=function(s,k) return s[k] end,set_field=function(s,k,v) s[k]=v end}
 dmgHook.pre({[2]=hunterObj,[3]=tHitS})
-assert(tHitS["<AttackData>k__BackingField"]._Attack==67, "Expected 0.674x Spiral MV -> 67, got "..tostring(tHitS["<AttackData>k__BackingField"]._Attack))
+assert(math.abs(tHitS["<AttackData>k__BackingField"]._Attack-32*97/144)<.0001, "DEMO contact ratio 97/144")
 local postHook=hooks["app.HunterCharacter::evHit_AttackPostProcess"]
 assert(postHook, "evHit_AttackPostProcess hook missing")
 postHook.pre({[2]=hunterObj,[3]=tHitS})
@@ -1287,6 +1332,7 @@ isMasterFlag=true; tick(3, 0.06)
 -- 39. Boost Audio Router (dual banks, single channel stop, hosted routing dedup, clean bank unload)
 local ba=mod.boost_audio
 assert(#soundMock.loaded==1 and not ba.is_ready())
+ba.request.gauntlet=false;ba.request.hud=false
 mod.cfg.boost_audio=true
 tick(45,.06)
 assert(#soundMock.loaded==1 and not ba.trigger("on_flash"))

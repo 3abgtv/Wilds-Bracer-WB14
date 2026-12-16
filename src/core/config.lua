@@ -10,7 +10,8 @@ return function(mod)
         native_hud=true,
         gauntlet_model=true,
         beta_camera=true,
-        boost_audio=false,
+        boost_audio=true,
+        audio_arm=true,audio_hud=true,
         audio_trial_once=false,
         hud_scale=0.85,
         hud_x=0.5,
@@ -32,7 +33,7 @@ return function(mod)
         enable_driver_hotkey=true,
         pad_boost_preset=1,
         pad_driver_preset=1,
-        boost_status=true,
+        boost_status=false,demo_defaults_v1=true,
         ls_double_cost=40.0,ls_cost_v2=true,
         boost_focus=true,
         boost_prolonger=true,
@@ -102,6 +103,12 @@ return function(mod)
         end
 
         local migrated=false
+        -- Legacy installs wrote true even when the user never opted in.
+        if saved and saved.demo_defaults_v1~=true then
+            mod.cfg.boost_status=false
+            migrated=true
+        end
+        mod.cfg.demo_defaults_v1=true
         if not (saved and saved.hud_layout_v2==true) then
             mod.cfg.hud_x=defaults.hud_x
             mod.cfg.hud_y=defaults.hud_y

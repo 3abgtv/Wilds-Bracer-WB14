@@ -4,10 +4,13 @@ sys.path.insert(0,str(Path.cwd()))
 from test_wb14 import MOCK_HEADER,HOSTED_ENGINE_STUB,TESTS,_run_lua,LuaRuntime
 with zipfile.ZipFile('dist/WB14-AllWeapons-Fluffy.zip') as z:
  src=z.read('reframework/autorun/wb14_all_weapons_boost.lua').decode()
-for mode in ('none','native','model','arm','hud','combined','late','timeout','custom','partial'):
+for mode in ('none','native','model','arm','hud','combined','late','timeout','custom','partial','fresh'):
  chunk='\n'.join([MOCK_HEADER,HOSTED_ENGINE_STUB,'local mode="'+mode+'"',"""
+if mode=="fresh" then savedFiles["wb14_all_config.json"]=nil end
 if mode=="timeout" then savedFiles["wb14_all_config.json"]={ls_double_cost=50} end
 if mode=="custom" then savedFiles["wb14_all_config.json"]={ls_double_cost=37} end
+if mode=="arm" then savedFiles["wb14_all_config.json"]={boost_audio=true,audio_hud=false} end
+if mode=="hud" then savedFiles["wb14_all_config.json"]={boost_audio=true,audio_arm=false} end
 if mode=="combined" then savedFiles["wb14_all_config.json"]={enabled=true,boost_audio=false,audio_trial_once=true} end
 local api=d2d
 if mode=="late" then d2d=nil end
@@ -22,12 +25,15 @@ end
 local all=mode=='combined'
 local native=mode=='native' or mode=='late' or all
 local model=mode=='model' or all
-local arm=mode=='arm' or all
-local hud=mode=='hud' or all
+local arm=mode=='arm' or mode=='fresh' or all
+local hud=mode=='hud' or mode=='fresh' or all
 nativeMockEnabled=true
 mod.cfg.native_hud=native or mode=='timeout' or mode=='partial';mod.cfg.gauntlet_model=model
-if all then assert(mod.cfg.boost_audio) else mod.cfg.boost_audio=true end
+if all or mode=="fresh" then assert(mod.cfg.boost_audio) else mod.cfg.boost_audio=true end
 local a=mod.boost_audio
+if mode=="arm" or mode=="hud" or mode=="fresh" then
+    assert(a.request.gauntlet==arm and a.request.hud==hud)
+end
 if all then
     assert(a.request.gauntlet and a.request.hud and not savedFiles[mod.CONFIG_FILE].audio_trial_once)
 else
@@ -66,6 +72,12 @@ if hud then
     assert(soundMock.stops==stops)
 end
 if arm then
+    local n=a.stats.move_plays or 0
+    assert(mod.active_plugin.trigger_spiral());tick(3,.016)
+    assert(a.stats.move_plays==n+1)
+    assert(mod.active_plugin.trigger_kinsect_slash());tick(3,.016)
+    assert(a.stats.move_plays==n+2)
+    mod.motion_player.stop("test",false)
     assert(a.trigger_hosted("on_arm",402,10))
     local before=a.stats.plays
     assert(a.trigger_hosted("on_arm",402,11) and before==a.stats.plays)

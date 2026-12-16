@@ -158,6 +158,68 @@ end
               "if not s or s.from_charge or s.ignition_sound_claimed then return end")
         patch("w.award(s,'follow_first',false);mod.jet.emit('radiance_followup_hit')",
               "w.award(s,'follow_first',false) -- keep the dedicated contact sparks, no second ignition")
+        # Restore native material-dependent contact on the private attack copy.
+        # EX026/028 both have no fixed hit-effect connection override.
+        patch("        if ctx.musou or ctx.radiance then", """        if ctx.radiance and not ctx.musou and mod.wb14.cfg.boost_audio then
+            local kind=mod.radiance.hit_window(mod.radiance.owns())
+            if kind=='follow_first' or kind=='follow_second' then
+                pcall(copy.set_field,copy,'_HitEffectOverwriteConnectID',-1)
+            end
+        end
+        if ctx.musou or ctx.radiance then""")
+        # EX026 has the registered weapon track 6be7466a on b79d5184.
+        # Its player voice and brake/loop tracks are not contact sounds.
+        patch("if f>=P.follow_hit_on and not s.burst then s.burst=true;mod.jet.emit('radiance_followup')end",
+              """if s.follow_hit_at and not s.burst then
+                    s.burst=true
+                    if mod.double_sound then mod.double_sound.pursuit(s) end
+                    mod.jet.emit('radiance_followup')
+                end""")
+        patch("if f>=P.second_hit_on and not s.burst then s.burst=true;mod.jet.emit('radiance_followup_second')end",
+              "if s.second_hitted and not s.burst then s.burst=true;mod.jet.emit('radiance_followup_second')end")
+        patch("    local wanted={[cues[1]]=true,", """    local pursuit_id=0x6be7466a
+    local pursuit={native=0,recovered=0,duplicates=0,failed=0}
+    mod.stats.pursuit_audio=pursuit
+    local wanted={[pursuit_id]=true,[cues[1]]=true,""")
+        patch("        if id==iai_arc then", """        if id==pursuit_id then
+            if not audio.pursuit_tracking or audio.pursuit_emitting or not mod.wb14.cfg.boost_audio then return false end
+            local s=mod.radiance and mod.radiance.owns()
+            if not s or s.stage~='follow_finish' or s.phase~='followup'
+                or not mod.same(container,audio.container(s)) then return false end
+            if s.pursuit_seen then pursuit.duplicates=pursuit.duplicates+1;return true end
+            s.pursuit_seen=true;pursuit.native=pursuit.native+1
+            return false
+        end
+        if id==iai_arc then""")
+        patch("    local function missing(s,id,st,frame)", """    -- Only repair a missed EX026 weapon layer after confirmed local contact.
+    -- Retail still selects material / weak-point sounds for both contacts.
+    function audio.pursuit(s)
+        if not s or not s.follow_hit_at or s.pursuit_seen or s.pursuit_attempted
+            or s.stage~='follow_finish' or s.phase~='followup' or audio.disabled
+            or not audio.pursuit_tracking or not mod.alive or not mod.cfg.enabled
+            or not mod.wb14.cfg.boost_audio or mod.boost.paused then return end
+        s.pursuit_attempted=true
+        local ok,id=pcall(function()
+            if mod.radiance.owns()~=s then return false end
+            local c=audio.container(s)
+            if not c then return false end
+            audio.pursuit_emitting=true
+            return c:call(TRIGGER,pursuit_id)
+        end)
+        audio.pursuit_emitting=nil
+        if not ok or id==false or id==nil or id==-1 or id==0xffffffff then
+            pursuit.failed=pursuit.failed+1
+        else
+            s.pursuit_seen=true;pursuit.recovered=pursuit.recovered+1
+        end
+    end
+    local function missing(s,id,st,frame)""")
+        patch("            if not ok then audio.disabled=true;mod.fail('double sheathe sound tracking',skip);return end",
+              """            if not ok and id==pursuit_id then audio.pursuit_tracking=false;return end
+            if not ok then audio.disabled=true;mod.fail('double sheathe sound tracking',skip);return end""")
+        patch("        sdk.hook(mod.bind_method('soundlib.SoundContainer',TRACK_TRIGGER),function(args)",
+              """        audio.pursuit_tracking=true
+        sdk.hook(mod.bind_method('soundlib.SoundContainer',TRACK_TRIGGER),function(args)""")
         patch("layers[i]={params=jet.params[i],color=color,base_alpha=alpha,custom=i==2}",
               """if i==2 or (kind~='radiance_followup' and kind~='radiance_followup_second') then
                 layers[#layers+1]={params=jet.params[i],color=color,base_alpha=alpha,custom=i==2}
@@ -314,6 +376,82 @@ end
             src=src[:a]+src[b:]
         patch("集中提高储备与伤口时间回复","集中提高储备回复")
         patch("Focus increases reserve and wound time recovery","Focus increases reserve recovery")
+    # L0 owns payment, reserve, expiry and refunds. Keep native action tokens,
+    # cleanup, skill readers, FX receipts and checkpoint validation in each engine.
+    def span(left, right, replacement, after=""):
+        nonlocal src
+        start=src.index(left,src.index(after) if after else 0)
+        src=src[:start]+replacement+src[src.index(right,start):]
+    patch('s.phase="inactive";s.remaining=0;s.tail_unit=nil;s.tail_elapsed=0;s.reason=reason',
+          'mod.wb14.boost.policy.stop(s,reason)')
+    span('        amount=amount*mod.skills.rate("focus")','        if kind then stats.boost',
+         '        local added=mod.wb14.boost.policy.credit(s,amount,mod.skills.rate("focus"))\n')
+    span('        if s.phase=="active"then','    function boost.unit_changed',
+         ('        if s.phase=="active" and mod.radiance and mod.radiance.timer_frozen()then return end\n'
+          '        local retain=s.phase=="ending" and mod.musou and mod.musou.boost_retained()\n' if ls else '        local retain=false\n')+
+         '        mod.wb14.boost.policy.advance(boost,seconds,unit,finite,retain)\n    end\n','    function boost.advance(')
+    inactive='mod.wb14.active_plugin~=mod.wb14.weapons['+str(3 if ls else 9)+']'
+    patch('    function boost.add(amount,kind)', '    function boost.add(amount,kind)\n        if '+inactive+' or mod.wb14.boost.paused or mod.wb14.boost.in_tent then return 0 end')
+    patch('    function boost.pay(ticket,route)', '    function boost.pay(ticket,route)\n        if '+inactive+' then return false end')
+    patch('    function boost.advance(seconds,unit,finite)',
+          '    function boost.advance(seconds,unit,finite)\n        if mod.wb14.active_plugin~=mod.wb14.weapons['+str(3 if ls else 9)+'] or mod.wb14.boost.paused then return end')
+    span('        local fraction=math.max(0,math.min(1,s.remaining/boost.duration()))',
+         '        ticket.boost_cancelled=', '        local returned=mod.wb14.boost.policy.refund(s)\n')
+    span('        if not cfg.enabled or not boost.available()then boost.notice_empty();return false end',
+         '        ticket.boost_paid=s.serial;', """        local s=boost.state
+        if not cfg.enabled or boost.paused or mod.wb14.boost.paused or mod.wb14.boost.in_tent then return false end
+        if ticket.boost_serial and ticket.boost_serial~=s.serial then return false end
+        if s.phase~="inactive" then
+            if not boost.can_start() then return false end
+            ticket.boost_paid=s.serial;ticket.boost_reused=s.serial
+            return true
+        end
+        if not boost.available()then boost.notice_empty();return false end
+        if not mod.wb14.boost.policy.pay(s,mod.skills.rate("prolonger",mod.cache.hunter,true),"activation") then return false end
+        s.route=route
+""","    function boost.pay(ticket,route)")
+    src=src.replace("        if again then stats.boost.reactivations=stats.boost.reactivations+1 end\n", "")
+    patch('boost.stop("entered tent");boost.state.reserve=mod.DEV.boost_capacity',
+          'boost.paused=true -- preserve paid time and reserve while in camp')
+    patch('boost.session=session;boost.quest=quest;boost.initialized=true',
+          """if boost.wb14_reserve~=nil then
+            mod.wb14.boost.policy.stop(s,"weapon_change")
+            s.reserve=boost.wb14_reserve;boost.wb14_reserve=nil;boost.dirty=true
+        end
+        boost.session=session;boost.quest=quest;boost.initialized=true""")
+    if ls:
+        patch("'boost_status','boost_stun','boost_wounds','boost_parts','boost_exhaust',", "'boost_status',")
+        patch("fraction=fraction,duration=boost.duration()", "fraction=returned/DEV.boost_cost,duration=boost.duration()")
+        patch('boost_stun_rate=1.2,boost_wound_rate=1.2,boost_parts_rate=1.2','boost_stun_rate=1,boost_wound_rate=1,boost_parts_rate=1')
+        patch('boost_exhaust_points=4,','boost_exhaust_points=0,')
+    else:
+        src=src.replace("Boost's 1.10 is already applied.", "no global attack bonus.")
+        patch('"boost_status","boost_stun","boost_wounds","boost_parts",\n                    "boost_exhaust","boost_prolonger"', '"boost_status","boost_prolonger"')
+        patch("增幅伤害：超解＋10%，其它攻击＋5%。","增幅与超解均无通用增伤。")
+        patch("Boost damage: SAED +10%; other attacks +5%.","Boost and SAED have no global damage bonus.")
+        patch("额外瓶爆至少需要消耗3瓶。","每耗一瓶追加一次瓶爆。")
+        patch("Extra bursts require at least 3 phials spent.","Each spent phial grants an extra burst.")
+        patch("本次至少耗3瓶才获得回能：耗瓶时长乘强化持续倍率，没有基础时长。","耗瓶 2/3/4/5 时回能持续 10/20/40/60 秒，受强化持续影响。")
+        patch("不足3瓶不新增或刷新回能","不足2瓶不新增或刷新回能")
+        patch("Spend at least 3 phials for Regen: phial time times Power Prolonger, with no base duration.", "Spending 2/3/4/5 phials grants 10/20/40/60s of Regen, scaled by Power Prolonger.")
+        patch("Fewer than 3 cannot grant", "Fewer than 2 cannot grant")
+        span('effects_help="默认全部开启', '强化持续在增幅发动', 'effects_help="')
+        span('effects_help="Enabled by default', 'Power Prolonger snapshots', 'effects_help="')
+        for field in ('stun','wound','parts'):
+            patch('boost_'+field+'_rate = 1.20,','boost_'+field+'_rate = 1,')
+        patch('boost_exhaust_points = 4.0,','boost_exhaust_points = 0,')
+        patch('boost_damage_multiplier = 1.05,','boost_damage_multiplier = mod.wb14.rules.demo.wp09.bonus,')
+        patch('boost_saed_damage_multiplier = 1.10,','boost_saed_damage_multiplier = mod.wb14.rules.demo.wp09.saed,')
+        patch('sword_spin_overcharged_multiplier = 1.25,','sword_spin_overcharged_multiplier = 1,')
+        patch('id=70,mv=135,base=78','id=70,mv=mod.wb14.rules.demo.wp09.blast,base=78')
+        patch('sword_regen_min_phials = 3.0','sword_regen_min_phials = 2.0')
+        patch('r.energy_base_duration_seconds=r.spent>=DEV.sword_regen_min_phials and r.bonus_seconds or 0',
+              'r.energy_base_duration_seconds=mod.wb14.rules.demo.wp09.regen[mod.wb14.rules.phials(r.spent)] or 0')
+        span('            local ratio=spec.mv/spec.base','            local r=ctx.sword_record',
+             """            local ratio=mod.wb14.rules.cb_sword(spec,ctx.sword_record)
+            copy:set_field("_Attack",raw*rate*ratio)
+            copy:set_field("_FixAttack",fixed*rate)
+""", '    function dev.damage(ctx,copy,raw,fixed,element,rate)')
     return src
 
 

@@ -30,6 +30,7 @@ return function(mod)
         local t0=os.clock()
         local now=t0
         run("sync_player",mod.sync_player)
+        run("pause",mod.boost.observe_pause)
         run("input",mod.input.update)
         -- Disabled modules still need the falling edge of the global switch.
         if mod.weapon_host then run("host.sync",mod.weapon_host.sync_all) end

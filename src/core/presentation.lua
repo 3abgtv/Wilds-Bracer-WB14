@@ -62,7 +62,7 @@ do
     -- Shared by existing renderers and the GUI025000 adapter. No duplicate clock.
     function p.gauge(v,state,cost,duration)
         v.reserve=math.max(0,math.min(3,(state.reserve or 0)/cost))
-        v.active=state.phase=="active";v.ending=state.phase=="ending"
+        v.active=state.phase=="active" and (state.remaining or 0)>0;v.ending=state.phase=="ending"
         v.time=v.active and duration>0 and math.max(0,math.min(1,(state.remaining or 0)/duration)) or 0
         return v
     end
@@ -95,7 +95,7 @@ do
             snap.reserve=0;snap.active=false;snap.ending=false;snap.time=0
         end
         snap.ready_stocks=math.floor(snap.reserve+1e-6)
-        snap.available=visible and not snap.active and not snap.ending and snap.ready_stocks>=1
+        snap.available=visible and not snap.paused and not snap.active and not snap.ending and snap.ready_stocks>=1
         return snap
     end
     function p.view(id,key,fallback)

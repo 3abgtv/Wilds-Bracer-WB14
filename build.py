@@ -24,7 +24,7 @@ CB_HUD_DIR = ASSETS_DIR / "hud_cb" / "WB14_HUD_CB"
 FONTS_DIR = ASSETS_DIR / "fonts"
 NATIVE_SHARED_DIR = ASSETS_DIR / "native_shared"
 
-VERSION = "1.1.8"
+VERSION = "1.2.0"
 
 CORE_MODULES = [
     "core/native.lua",
@@ -118,10 +118,10 @@ def assemble_lua(weapon_keys: list[str], script_tag: str, global_key: str) -> st
         "        dodge_delay_scope=1,dodge_delay_ms=60,",
         "        enable_driver_chord=true,enable_driver_hotkey=true,",
         "        pad_boost_preset=1,pad_driver_preset=1,weapon_keys={},",
-        "        boost_status=true,boost_focus=true,boost_prolonger=true},",
+        "        boost_status=false,boost_focus=true,boost_prolonger=true},",
         "    DEV={boost_capacity=300,boost_cost=100,boost_seconds=25.0,",
-        "        boost_damage_multiplier=1.05,boost_stun_rate=1.2,boost_wound_rate=1.2,",
-        "        boost_parts_rate=1.2,boost_natural_per_second=1.0,boost_hit_points=1,",
+        "        boost_damage_multiplier=1,boost_stun_rate=1,boost_wound_rate=1,",
+        "        boost_parts_rate=1,boost_natural_per_second=1.0,boost_hit_points=1,",
         "        boost_hit_action_cap=2,passive_max_step_seconds=0.25},",
         "    stats={},last_log=-10,",
         "}",

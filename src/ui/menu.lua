@@ -221,10 +221,10 @@ return function(mod)
             if cfg.boost_audio and mod.boost_audio then
                 local req=mod.boost_audio.request
                 local zh=cfg.language=="zh"
-                local cg,vg=imgui.checkbox((zh and "护腕音效（本次运行）" or "Gauntlet audio (session)").."###WB14_GAudio",req.gauntlet)
-                if cg then req.gauntlet=vg end
-                local ch,vh=imgui.checkbox((zh and "HUD 音效（本次运行）" or "HUD audio (session)").."###WB14_HAudio",req.hud)
-                if ch then req.hud=vh end
+                local cg,vg=imgui.checkbox((zh and "护腕与招式音效" or "Gauntlet and move audio").."###WB14_GAudio",req.gauntlet)
+                if cg then req.gauntlet=vg;cfg.audio_arm=vg;dirty=true end
+                local ch,vh=imgui.checkbox((zh and "HUD 音效" or "HUD audio").."###WB14_HAudio",req.hud)
+                if ch then req.hud=vh;cfg.audio_hud=vh;dirty=true end
             end
             local cui,vui=imgui.checkbox((t.ui_hint_show or "Show UI Key Hint").."###WB14_ST_UIHint",cfg.ui_show_hint~=false)
             if cui then cfg.ui_show_hint=vui; dirty=true end

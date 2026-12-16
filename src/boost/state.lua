@@ -6,7 +6,7 @@ return function(mod)
     local b={
         ready=false,paused=false,in_tent=false,hosted_view=nil,
         state={
-            phase="inactive", -- "inactive" | "active"
+            phase="inactive", -- "inactive" | "active" | "ending"
             reserve=300,      -- 0..300 (3 stocks)
             remaining=0.0,
             duration=25.0,
@@ -25,21 +25,66 @@ return function(mod)
     local function stock_cost() return mod.DEV.boost_cost or 100 end
     local function base_dur() return mod.DEV.boost_seconds or 25.0 end
 
-    function b.skill_rates()
-        local focusRate,prolongRate=1.0,1.0
-        local h=mod.cache.hunter
-        if h and mod.cfg.boost_focus~=false then
-            local okS,hs=pcall(function() return h:call("get_HunterSkill") end)
-            if okS and hs then
-                local okLv,lv=pcall(function() return hs:call("getSkillLv",113) end) -- Focus (example safe lookup)
-                if okLv and type(lv)=="number" and lv>0 then focusRate=1.0+0.05*math.min(3,lv) end
-                if mod.cfg.boost_prolonger~=false then
-                    local okP,plv=pcall(function() return hs:call("getSkillLv",115) end)
-                    if okP and type(plv)=="number" and plv>0 then prolongRate=1.0+0.10*math.min(3,plv) end
-                end
+    -- One policy for native and hosted engines. Each engine advances its own
+    -- action token exactly once, and retains its own presentation callbacks.
+    local policy={}
+    b.policy=policy
+    function policy.stop(s,reason)
+        s.phase="inactive";s.remaining=0;s.tail_unit=nil;s.tail_elapsed=0;s.reason=reason
+    end
+    function policy.credit(s,amount,rate)
+        if not mod.valid(amount) or amount<=0 then return 0 end
+        local n=math.min(math.max(0,max_reserve()-s.reserve),amount*(rate or 1))
+        s.reserve=s.reserve+n
+        return n
+    end
+    function policy.refund(s)
+        if not s.duration or s.duration<=0 then return 0 end
+        return policy.credit(s,stock_cost()*math.min(1,s.remaining/s.duration),1)
+    end
+    function policy.pay(s,rate,reason)
+        if s.phase~="inactive" or s.reserve+1e-6<stock_cost() then return false end
+        s.reserve=math.max(0,s.reserve-stock_cost())
+        s.duration=base_dur()*(mod.valid(rate) and rate>=1 and rate<=4 and rate or 1)
+        s.remaining=s.duration;s.phase="active";s.tail_unit=nil;s.tail_elapsed=0
+        s.serial=(s.serial or 0)+1;s.reason=reason
+        return true
+    end
+    function policy.advance(owner,dt,token,finite,retain)
+        local s=owner.state
+        if s.phase=="active" and s.remaining<=0 then owner.stop("timer expired",true);return end
+        if owner.paused or b.paused or b.in_tent or not mod.valid(dt) or dt<=0 or dt>(mod.DEV.passive_max_step_seconds or .25) then return end
+        if s.phase=="active" then
+            s.remaining=math.max(0,s.remaining-dt)
+            if s.remaining<=0 then
+                if finite and token then s.phase="ending";s.tail_unit=token;s.tail_elapsed=0
+                else owner.stop("timer expired",true) end
+            end
+        elseif s.phase=="ending" then
+            s.tail_elapsed=(s.tail_elapsed or 0)+dt
+            if not finite or token~=s.tail_unit or (not retain and s.tail_elapsed>=8) then
+                owner.stop("current move ended",true)
+            end
+        elseif s.phase=="inactive" then
+            owner.add((mod.DEV.boost_natural_per_second or 1)*dt,"natural")
+        end
+    end
+
+    local skills={}
+    function b.skill_rates(force)
+        local h,now=mod.cache.hunter,os.clock()
+        if not h then return 1,1 end
+        if force or not skills.h or not mod.same(h,skills.h) or now>=skills.until_time then
+            skills={h=h,until_time=now+.5,focus=1,prolong=1}
+            local ok,skill=pcall(h.call,h,"get_HunterSkill")
+            if ok and skill then
+                local a,x=pcall(skill.call,skill,"getSkillConcentrationGaugeUpRate")
+                local c,y=pcall(skill.call,skill,"getSkillPowerProlongeTimeRate(app.WeaponDef.TYPE)",mod.cache.wp_type)
+                if a and mod.valid(x) and x>=1 and x<=4 then skills.focus=x end
+                if c and mod.valid(y) and y>=1 and y<=4 then skills.prolong=y end
             end
         end
-        return focusRate,prolongRate
+        return mod.cfg.boost_focus~=false and skills.focus or 1,mod.cfg.boost_prolonger~=false and skills.prolong or 1
     end
 
     local function hosted()
@@ -61,21 +106,15 @@ return function(mod)
     function b.can_activate()
         local p=hosted()
         if p then return p.can_activate() end
-        return mod.cfg.enabled and not b.is_active() and b.state.reserve>=stock_cost()
+        return mod.cfg.enabled and not b.paused and not b.in_tent and b.state.phase=="inactive" and b.state.reserve>=stock_cost()
     end
 
     function b.activate(reason,refreshIfActive)
         local p=hosted();if p then return p.set_boost(true) end
         if not mod.cfg.enabled then return false,"disabled" end
-        if b.is_active() and not refreshIfActive then return false,"already_active" end
-        if b.state.reserve<stock_cost() then return false,"insufficient_reserve" end
-        local _,prolongRate=b.skill_rates()
-        b.state.reserve=math.max(0,b.state.reserve-stock_cost())
-        b.state.duration=base_dur()*prolongRate
-        b.state.remaining=b.state.duration
-        b.state.phase="active"
-        b.state.serial=b.state.serial+1
-        b.state.reason=reason or "activated"
+        if not b.can_activate() then return false,"unavailable" end
+        local _,prolongRate=b.skill_rates(true)
+        if not policy.pay(b.state,prolongRate,reason or "activated") then return false end
         st.activations=st.activations+1
         local plugin=mod.active_plugin
         if plugin and plugin.on_boost_start then pcall(plugin.on_boost_start,mod) end
@@ -84,16 +123,9 @@ return function(mod)
 
     function b.deactivate(refundProp,reason)
         local p=hosted();if p then return p.set_boost(false) end
-        if not b.is_active() then return false end
-        if refundProp and b.state.duration>0 then
-            local frac=math.max(0.0,math.min(1.0,b.state.remaining/b.state.duration))
-            local add=stock_cost()*frac
-            b.state.reserve=math.min(max_reserve(),b.state.reserve+add)
-            st.refunds=st.refunds+1
-        end
-        b.state.phase="inactive"
-        b.state.remaining=0.0
-        b.state.reason=reason or "ended"
+        if b.state.phase=="inactive" then return false end
+        if refundProp and policy.refund(b.state)>0 then st.refunds=st.refunds+1 end
+        policy.stop(b.state,reason or "ended")
         st.deactivations=st.deactivations+1
         local plugin=mod.active_plugin
         if plugin and plugin.on_boost_end then pcall(plugin.on_boost_end,mod,reason) end
@@ -101,16 +133,38 @@ return function(mod)
     end
 
     function b.on_weapon_clear(reason)
-        b.state.action_hits=0
-        b.state.last_action=nil
-        if b.is_active() then b.deactivate(false,reason or "weapon_clear") end
+        b.state.action_hits=0;b.state.last_action=nil;b.paused=false
+        skills={};lastClock=nil
+        if b.state.phase~="inactive" then b.deactivate(false,reason or "weapon_clear") end
     end
-
+    -- Hand off reserve only within one hunter session. Checkpoints loaded by
+    -- late hosted initialization must not supersede a live weapon switch.
+    function b.leave(p,keep)
+        local owner=p and p.hosted and p.engine and p.engine.boost or b
+        if keep and p then b.carry=owner.state.reserve
+        elseif not keep then b.carry=nil;b.in_tent=false end
+        if owner~=b then
+            if owner.stop then owner.stop("weapon_change") else policy.stop(owner.state,"weapon_change") end
+            owner.ignition=nil;owner.intent=nil;owner.dirty=true;owner.wb14_reserve=nil
+        end
+    end
+    function b.enter(p)
+        if not p or b.carry==nil then return end
+        local owner=p.hosted and p.engine and p.engine.boost or b
+        policy.stop(owner.state,"weapon_change")
+        owner.state.reserve=b.carry
+        if owner~=b then
+            owner.dirty=true
+            if not owner.initialized then owner.wb14_reserve=b.carry end
+        end
+        b.carry=nil
+    end
     function b.add_reserve(points)
-        local p=hosted();if p then return false end
-        local focusRate=b.skill_rates()
-        b.state.reserve=math.min(max_reserve(),b.state.reserve+(points or 0)*focusRate)
+        if hosted() or b.paused or b.in_tent then return 0 end
+        return policy.credit(b.state,points,b.skill_rates())
     end
+    b.add=b.add_reserve
+    function b.stop(reason) return b.deactivate(false,reason) end
 
     function b.record_hit(actionObj)
         local p=hosted();if p then return false end
@@ -144,41 +198,32 @@ return function(mod)
         return true
     end
 
+    function b.observe_pause()
+        local h=mod.cache.hunter
+        if not h then b.paused=false;b.in_tent=false;return end
+        local ok,tent=pcall(h.call,h,"get_IsInAllTent")
+        if ok and type(tent)=="boolean" then b.in_tent=tent end
+        local pm=mod.cache.pm
+        local read,pause=pcall(function() return pm:get_field("_IsCurrentFramePause") end)
+        b.paused=b.in_tent or (read and pause==true)
+    end
     function b.step(now)
-        local dt=lastClock and math.max(0.0,math.min(mod.DEV.passive_max_step_seconds or 0.25,now-lastClock)) or 0.0
+        local dt=lastClock and now-lastClock or 0
         lastClock=now
         if hosted() then return end
-        if not mod.cfg.enabled then return end
-        local h=mod.cache and mod.cache.hunter
-        if h then
-            local okT,inTent=pcall(function() return h:call("get_IsInAllTent") end)
-            if okT and type(inTent)=="boolean" then
-                b.in_tent=inTent
-            end
+        if not mod.cfg.enabled then
+            if b.state.phase~="inactive" then b.stop("disabled") end
+            return
         end
-        local plugin=mod.active_plugin
-        local pauseActive=b.paused or b.in_tent
-        if plugin and plugin.should_pause_boost then
-            local okP,p=pcall(plugin.should_pause_boost,mod)
-            if okP and p then pauseActive=true end
+        if not mod.active_plugin or not mod.cache.hunter then return end
+        local handling=mod.cache.handling
+        if handling then
+            local ok,ticks=pcall(handling.call,handling,"get_DeltaTime")
+            if ok and mod.valid(ticks) then dt=ticks/60 end
         end
-        if b.is_active() then
-            if not pauseActive then
-                b.state.remaining=math.max(0.0,b.state.remaining-dt)
-                if b.state.remaining<=0.0 then
-                    local keep=(plugin and plugin.should_defer_boost_end and plugin.should_defer_boost_end(mod))
-                    if keep then
-                        b.state.remaining=0.01
-                    else
-                        b.deactivate(false,"expired")
-                    end
-                end
-            end
-        else
-            if not b.in_tent then
-                b.add_reserve((mod.DEV.boost_natural_per_second or 1.0)*dt)
-            end
-        end
+        local clip=mod.motion_player and mod.motion_player.active
+        local finite=clip and (clip.stage=="spiral" or clip.stage=="kinsect_slash")
+        policy.advance(b,dt,clip,finite,false)
     end
 
     function b.install()

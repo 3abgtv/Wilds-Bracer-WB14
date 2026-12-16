@@ -6,7 +6,16 @@ do
         bonus=1, double=20, rapid=18, dash=32, finish={105,135,165,195,240},
         iai={blade={[17]=19,[19]=21,[31]=33,[39]=41},delayed={[55]=58,[72]=75,[86]=89}},
         flash=140,whirl=42,follow_first=40,follow_second=45
-    }}
+    },wp09={bonus=1,saed=1,blast=162,regen={[2]=10,[3]=20,[4]=40,[5]=60}},
+       wp10={tornado=118/70,desc=162/144,desc_hits={[32]=35,[12]=16,[18]=21,[46]=48},thrust=135/107,jump=56/42,
+             spiral=97/144,combo=117/36}}
+    function rules.phials(spent)
+        return math.max(0,math.min(5,math.floor((tonumber(spent) or 0)+.00001)))
+    end
+    function rules.cb_sword(spec,record)
+        local extra=(spec.id==906 or spec.id==907) and rules.phials(record and record.spent) or 0
+        return spec.mv*(1+.05*extra)/spec.base
+    end
     function rules.ls_contact(phase,stage,route)
         local t=rules.demo.wp03
         if phase=="release" then return route=="whirl" and t.whirl or t.flash end
