@@ -24,7 +24,7 @@ CB_HUD_DIR = ASSETS_DIR / "hud_cb" / "WB14_HUD_CB"
 FONTS_DIR = ASSETS_DIR / "fonts"
 NATIVE_SHARED_DIR = ASSETS_DIR / "native_shared"
 
-VERSION = "1.1.4"
+VERSION = "1.1.8"
 
 CORE_MODULES = [
     "core/native.lua",
@@ -165,6 +165,10 @@ def build_package(weapon_keys: list[str], zip_name: str, script_path: str, mod_n
         assert req in native_shared_rels, f"Missing required native shared asset: {req}"
     import struct
     for stem in ("wb14_gauntlet","wb14_hud_gui025000"):
+        bank=files["natives/stm/sound/wwise/"+stem+".sbnk.1.x64"]
+        expected={"wb14_gauntlet":(0xd795df8e,29),"wb14_hud_gui025000":(0x339babf2,33)}[stem]
+        if struct.unpack_from("<I",bank,12)[0]!=expected[0] or bank.count(bank[12:16])!=expected[1]:
+            raise ValueError(f"Stale internal audio bank references in {stem}")
         raw=files["natives/stm/wb_boost/sound/"+stem+".user.3"]
         rsz=struct.unpack_from("<Q",raw,32)[0]
         a,b=struct.unpack_from("<QQ",raw,rsz+32)
@@ -202,6 +206,18 @@ def build_package(weapon_keys: list[str], zip_name: str, script_path: str, mod_n
                     files[f"{dest_prefix.rstrip('/')}/{rel}"] = f.read_bytes()
 
     dest = DIST_DIR / zip_name
+    # Validate the hosted weapon banks independently of the optional L0 audio switches.
+    required_banks = {
+        "natives/stm/sound/wwise/ls_gauntlet_v1.sbnk.1.x64": "7292de30e8ba3cc9322cb7718b1281c401c85d8ed89d840528b2fefed5a35165",
+        "natives/stm/sound/wwise/ls_iai_layers_v4.sbnk.1.x64": "5802afec5b575ca9dd8b03b88b4a5eb23ce9e1d907ce1cbddcd7bbe149120aa4",
+        "natives/stm/sound/wwise/cb_gauntlet_dev02.sbnk.1.x64": "2bcf6b1b43f5139e4a7595fe9d65162fae2b503735ba5b144a695ee2a9016994",
+        "natives/stm/sound/wwise/cb_sword_dev01.sbnk.1.x64": "c4530b322acfbbd989de8c603b0052e56db5203d072815f0851ce610f9b5f059",
+        "natives/stm/sound/wwise/cb_fr_dev06.sbnk.1.x64": "6f5494ff06639e17df985b3bd8abf01c8174969e9752f0bd869d6f56c4e0f45a",
+    }
+    for rel,digest in required_banks.items():
+        weapon = "wp03" if "/ls_" in rel else "wp09"
+        if weapon in weapon_keys and hashlib.sha256(files.get(rel,b"")).hexdigest()!=digest:
+            raise ValueError(f"Missing or altered hosted sound bank: {rel}")
     with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as z:
         for rel, blob in sorted(files.items()):
             zi = zipfile.ZipInfo(rel, (2026, 12, 14, 0, 0, 0))

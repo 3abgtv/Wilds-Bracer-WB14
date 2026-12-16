@@ -15,7 +15,10 @@ MANIFEST_PATH = DIST_DIR / "wb14_local_installed.json"
 PROBE_SRC = WB14_ROOT / "tools" / "wb14_input_probe.lua"
 PROBE_REL = "reframework/autorun/wb14_input_probe.lua"
 GAME_ROOT = Path(r"E:\SteamLibrary\steamapps\common\MonsterHunterWilds")
-EXPECTED_DINPUT8_SHA256 = "748d6543b45a5ddd6b2d5170d1ba16ed56219c7f0d52141797a95c3bda189e5f"
+if __package__:
+    from .ref_builds import identify
+else:
+    from ref_builds import identify
 
 ALLOWED_PREFIXES = (
     "reframework/autorun/wb14_",
@@ -31,11 +34,19 @@ ALLOWED_PREFIXES = (
     "natives/stm/ls_boost/",
     "natives/stm/cb_boost/",
     "natives/stm/sound/wwise/wb14_",
+    "natives/stm/sound/wwise/ls_gauntlet_v1.sbnk.1.x64",
+    "natives/stm/sound/wwise/ls_iai_layers_v4.sbnk.1.x64",
+    "natives/stm/sound/wwise/cb_gauntlet_dev02.sbnk.1.x64",
+    "natives/stm/sound/wwise/cb_sword_dev01.sbnk.1.x64",
+    "natives/stm/sound/wwise/cb_fr_dev06.sbnk.1.x64",
+
     "natives/stm/gui/ui020000/ui025000/",
     "natives/stm/gui/ui_material/ui020000/mat025000_",
     "natives/stm/gui/ui_texture/tex020000/tex025000_",
     "natives/stm/gui/ui_texture/tex020000/uvs025000.",
     "natives/stm/gamedesign/text/gui/msggui025000_",
+    "natives/stm/gamedesign/text/excel_action/actionguidedatanametext_wp03.msg.23",
+    "natives/stm/gamedesign/common/player/actionguide/actionguidedata_wp03name.user.3",
     "natives/stm/art/model/item/it51/04/0000/",
     "natives/stm/streaming/art/model/item/it51/04/0000/",
     "natives/stm/motion/gimmick/itemmodel/it5104_0000/",
@@ -80,7 +91,7 @@ def verify_prereqs() -> dict:
     dinput8 = GAME_ROOT / "dinput8.dll"
     assert dinput8.is_file(), f"Missing {dinput8}"
     dinput_hash = sha256_bytes(dinput8.read_bytes())
-    assert dinput_hash == EXPECTED_DINPUT8_SHA256, f"Unexpected dinput8.dll hash: {dinput_hash}"
+    label, revision = identify(dinput_hash)
 
     d2d = GAME_ROOT / "reframework" / "plugins" / "reframework-d2d.dll"
     assert d2d.is_file(), f"Missing REFramework-D2D plugin: {d2d}"
@@ -92,6 +103,8 @@ def verify_prereqs() -> dict:
 
     return {
         "dinput8_sha256": dinput_hash,
+        "ref_build": label,
+        "ref_revision": revision,
         "d2d_bytes": d2d.stat().st_size,
         "loose_file_loader": True,
     }

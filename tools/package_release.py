@@ -30,7 +30,7 @@ from build import DIST_DIR, VERSION, WEAPON_REGISTRY, build_target
 
 REF_ZIP = Path(r"D:\Download\REFramework.zip")
 D2D_DLL = Path(r"E:\SteamLibrary\steamapps\common\MonsterHunterWilds\reframework\plugins\reframework-d2d.dll")
-EXPECTED_DINPUT8_SHA256 = "748d6543b45a5ddd6b2d5170d1ba16ed56219c7f0d52141797a95c3bda189e5f"
+from tools.ref_builds import identify
 
 RE2_FW_CONFIG_PRESET = (
     "LooseFileLoader_Enabled=true\n"
@@ -42,8 +42,8 @@ README_PREREQ = """Wilds Bracer (WB14) 前置环境安装说明 / Prerequisites 
 =====================================================================
 
 包含组件 / Included Components:
-1. REFramework (dinput8.dll, build 2026-11-04 / rev f00d6bee503125180621a6666779499f9a30881d)
-   SHA-256: 748d6543b45a5ddd6b2d5170d1ba16ed56219c7f0d52141797a95c3bda189e5f
+1. REFramework (dinput8.dll, build {label} / rev {revision})
+   SHA-256: {digest}
    (修复旧版 2025-12-14 dinput8.dll 在大厅加载卡死 / LooseFileLoader 失效 / create_userdata 失败等问题)
 2. REFramework-D2D (reframework/plugins/reframework-d2d.dll) — 用于绘制增幅能量 HUD
 3. re2_fw_config.txt — 预启用 LooseFileLoader_Enabled=true
@@ -166,19 +166,18 @@ def package_release(tag: str | None = None) -> dict:
     assert REF_ZIP.is_file(), f"Missing prerequisite REFramework archive: {REF_ZIP}"
     assert D2D_DLL.is_file(), f"Missing REFramework-D2D plugin: {D2D_DLL}"
 
-    # Ensure ALL standalone packages + All-Weapons bundle receive latest L0 updates
-    manifest = build_target(None, True, True)
-    all_zip = Path(manifest["all"]["zip"])
-    assert all_zip.is_file()
-
     with zipfile.ZipFile(REF_ZIP, "r") as zf:
         dinput8_bytes = zf.read("dinput8.dll")
         rev_bytes = zf.read("reframework_revision.txt")
 
     actual_dinput8 = sha256_bytes(dinput8_bytes)
-    assert actual_dinput8 == EXPECTED_DINPUT8_SHA256, (
-        f"REFramework dinput8.dll SHA-256 mismatch: {actual_dinput8} != {EXPECTED_DINPUT8_SHA256}"
-    )
+    label, revision = identify(actual_dinput8, rev_bytes)
+
+    # Ensure ALL standalone packages + All-Weapons bundle receive latest L0 updates
+    manifest = build_target(None, True, True)
+    all_zip = Path(manifest["all"]["zip"])
+    assert all_zip.is_file()
+
     d2d_bytes = D2D_DLL.read_bytes()
 
     rel_dir = DIST_DIR / "release" / tag
@@ -190,7 +189,7 @@ def package_release(tag: str | None = None) -> dict:
         "reframework_revision.txt": rev_bytes,
         "reframework/plugins/reframework-d2d.dll": d2d_bytes,
         "re2_fw_config.txt": RE2_FW_CONFIG_PRESET.encode("utf-8"),
-        "README-PREREQ.txt": README_PREREQ.encode("utf-8"),
+        "README-PREREQ.txt": README_PREREQ.format(label=label, revision=revision, digest=actual_dinput8).encode("utf-8"),
     }
     info_prereq = write_deterministic_zip(rel_dir / "00-Prerequisites-REFramework-D2D.zip", prereq_entries)
 
@@ -260,12 +259,12 @@ def package_release(tag: str | None = None) -> dict:
 | 文件 | 大小 | SHA-256 (前16位) | 用途 |
 |---|---|---|---|
 | `WB14-QuickTest-Bundle-v{VERSION}.zip` | {info_quick['bytes']:,} B | `{info_quick['sha256'][:16]}...` | **【新手测试推荐】一键整合包**：内含新版前置 + 全武器包，直接解压至游戏根目录即玩 |
-| `00-Prerequisites-REFramework-D2D.zip` | {info_prereq['bytes']:,} B | `{info_prereq['sha256'][:16]}...` | **纯前置包**：REFramework (2026-11-04 `f00d6bee`) + REFramework-D2D + `LooseFileLoader_Enabled=true` 预设 |
+| `00-Prerequisites-REFramework-D2D.zip` | {info_prereq['bytes']:,} B | `{info_prereq['sha256'][:16]}...` | **纯前置包**：REFramework ({label} `{revision[:8]}`) + REFramework-D2D + `LooseFileLoader_Enabled=true` 预设 |
 {standalone_rows}
 | `{info_all['name']}` | {info_all['bytes']:,} B | `{info_all['sha256'][:16]}...` | Fluffy Mod Manager 全武器整合包（含共有底座 + 当前已实装武器） |
 | `SHA256SUMS.txt` | — | — | 以上 {len(results)} 个压缩包的完整 SHA-256 校验文件 |
 
-> **重要前置提醒**：切勿使用 2025-12-14 或更早的 `dinput8.dll`，否则会出现加载大厅卡死或 `LooseFileLoader` 失效。本包内 `dinput8.dll` 为 2026-11-04 编译版（SHA-256: `{EXPECTED_DINPUT8_SHA256}`）。
+> **重要前置提醒**：切勿使用 2025-12-14 或更早的 `dinput8.dll`，否则会出现加载大厅卡死或 `LooseFileLoader` 失效。本包内 `dinput8.dll` 为 {label}（SHA-256: `{actual_dinput8}`）。
 
 ## 安装方法 / How to Install
 

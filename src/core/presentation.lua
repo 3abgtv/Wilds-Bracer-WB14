@@ -16,6 +16,27 @@ do
     }
     ls.stop=ls.seat;ls.moving_cut=ls.launch;ls.insert=ls.entry
     local views={wp03=ls}
+    function p.cb_main(visible,editing)
+        return mod.active_plugin~=nil and mod.active_plugin.id=="wp09"
+            and mod.hud.surface_ready() and mod.cfg.boost_hud~=false and (visible or editing)
+            and not mod.native_hud.reserves_main()
+    end
+
+    -- Limit added distance independently of the native orbit. Only the
+    -- crossing dash needs extra space. Keep the native camera near walls.
+    function p.distance(key,dist,target,room)
+        if key=="cross" then
+            local t=math.max(0,math.min(1,(dist-4.35)/.65))
+            return dist+math.min(1.25,math.max(0,target-dist))*t*t*(3-2*t)
+        end
+        return dist-math.min(1.1,math.max(0,dist-target))*room
+    end
+    -- Move the aim point and eye together so zoom never tilts the native orbit.
+    -- Called before terrain and wall checks, only on newly allocated camera output.
+    function p.keep_height(eye,look,native_y)
+        local correction=native_y-eye.y
+        return {x=eye.x,y=native_y,z=eye.z},{x=look.x,y=look.y+correction,z=look.z}
+    end
     -- Absolute blend from the current shot. Do not run the author's spring
     -- on top of the interpolated position. Keep collision handling downstream.
     function p.camera(state,g,dt,x,y,z,fov)

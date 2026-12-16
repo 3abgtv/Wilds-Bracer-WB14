@@ -144,6 +144,24 @@ end
     assert "local duration=boost.duration()" in src[a:b] and src[a:b].count("\n")==3
     src=src[:a]+"        local duration=boost.duration()\n        mod.wb14.presentation.gauge(v,s,mod.DEV.boost_cost,duration)"+src[b:]
     if ls:
+        patch("                if not held then r.release(s.controller_activation",
+              """                if mod.wb14.input.flash_press(keys,r.previous) then r.release('fresh attack')
+                elseif not held then r.release(s.controller_activation""")
+        patch("        local ok,err=pcall(mod.jet.emit,'foresight_ready')\n        if mod.gauntlet then mod.gauntlet.cue({serial=boost.state.serial},'on_flash',f)end",
+              "        local ok,err=pcall(mod.jet.emit,'foresight_ready')")
+        # Direct release is not a new activation. Keep normal entry markers.
+        patch("""            if s.from_charge and not s.seat_sound and f>=8 then
+                s.seat_sound=true
+                if mod.gauntlet then mod.gauntlet.cue({serial=boost.state.serial},'on_flash',f)end
+            end""", "            -- Direct charge release has no wrist ignition cue.")
+        patch("if not s or s.ignition_sound_claimed then return end",
+              "if not s or s.from_charge or s.ignition_sound_claimed then return end")
+        patch("w.award(s,'follow_first',false);mod.jet.emit('radiance_followup_hit')",
+              "w.award(s,'follow_first',false) -- keep the dedicated contact sparks, no second ignition")
+        patch("layers[i]={params=jet.params[i],color=color,base_alpha=alpha,custom=i==2}",
+              """if i==2 or (kind~='radiance_followup' and kind~='radiance_followup_second') then
+                layers[#layers+1]={params=jet.params[i],color=color,base_alpha=alpha,custom=i==2}
+            end""")
         patch(
             "if not cfg.boost_hud or (not v.main_visible and not boost.hud_edit)then",
             "if not cfg.boost_hud or (not v.main_visible and not boost.hud_edit) or (mod.wb14 and mod.wb14.weapon_host and mod.wb14.native_hud.reserves_main())then",
@@ -179,7 +197,7 @@ end
     else:
         patch(
             '            local main=v.main_visible or(hud.editing("main"))',
-            '            local main=(v.main_visible or(hud.editing("main")))and not(mod.wb14 and mod.wb14.weapon_host and mod.wb14.native_hud.reserves_main())',
+            '            local main=mod.wb14.presentation.cb_main(v.main_visible,hud.editing("main"))',
         )
         patch(
             '        else\n            audio.maintain_bank()',
@@ -220,17 +238,24 @@ end
         patch("dividing_mv_normal=28,dividing_mv_strong=36","dividing_mv_normal=19,dividing_mv_strong=34")
         patch("local multiplier=s.phase=='release'and 1.5 or 2.0","local multiplier=mod.wb14.rules.demo.wp03.bonus")
         patch("local g=views[key];local omega=", "local g,demo=mod.wb14.presentation.view('wp03',key,views[key]);local omega=")
-        patch("local wide=key=='cross'and dist>=4.35","local wide=(key=='cross'or demo and g[3]>dist)and dist>=4.35")
+        patch("    function v.pulse(kind,session)","    function v.pulse(kind,session)\n        if mod.wb14.cfg.beta_camera~=false and kind=='musou' then return end")
+        patch("        v.sheathe_handoff={hunter=s.hunter", "        if mod.wb14.cfg.beta_camera~=false then return end\n        v.sheathe_handoff={hunter=s.hunter")
+        patch("        value,look=v.frame_musou(value,look,original_look)", """        value,look=v.frame_musou(value,look,original_look)
+        if mod.wb14.cfg.beta_camera~=false and (v.ex or v.musou_anchor) then
+            value,look=mod.wb14.presentation.keep_height(value,look,original.y)
+        end""")
+        patch("        value,look=v.shake(value,look)", "        if mod.wb14.cfg.beta_camera~=false and stats.musou_stage then v.pulses=nil else value,look=v.shake(value,look) end")
         patch("        settle(p,1,g and g[1]*close or 0,dt,omega)", """        local camera=mod.wb14.presentation
         local use_demo=demo or not key and (p.demo or p.exiting)
         if use_demo then
             if demo then
                 local room=smooth((dist-2.7)/1.65)
-                if not wide then d=dist+(math.min(g[3],dist)-dist)*room end
+                d=camera.distance(key,dist,g[3],room)
                 angle=degrees+(g[4]-degrees)*room
                 p.musou=true
             end
-            camera.camera(p,g,dt,g and g[1] or 0,g and g[2] or height,d,angle)
+            camera.camera(p,g,dt,g and g[1] or 0,height,d,angle)
+            p.value[2]=height
         else
             p.demo=nil;p.exiting=nil
             settle(p,1,g and g[1]*close or 0,dt,omega)""")
@@ -319,6 +344,7 @@ def port_long_sword(z: zipfile.ZipFile) -> dict:
             hud_count += 1
         elif (
             rel.startswith("natives/stm/ls_boost/")
+            or rel in ('natives/stm/sound/wwise/ls_gauntlet_v1.sbnk.1.x64', 'natives/stm/sound/wwise/ls_iai_layers_v4.sbnk.1.x64')
             or rel.startswith("reframework/images/ls_radiance_slash_v2/")
             or rel.startswith("reframework/images/ls_radiance_flash_v110b/")
             or rel.startswith("reframework/fonts/")
@@ -584,6 +610,7 @@ def port_charge_blade(z: zipfile.ZipFile) -> dict:
                 cb_unique_count += 1
         elif (
             rel.startswith("natives/stm/cb_boost/")
+            or rel in ('natives/stm/sound/wwise/cb_gauntlet_dev02.sbnk.1.x64', 'natives/stm/sound/wwise/cb_sword_dev01.sbnk.1.x64', 'natives/stm/sound/wwise/cb_fr_dev06.sbnk.1.x64')
             or rel.startswith("reframework/fonts/")
         ):
             write_blob(wp09_dir / rel, blob)

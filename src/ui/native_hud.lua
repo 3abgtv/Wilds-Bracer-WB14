@@ -47,7 +47,7 @@ return function(mod)
 
     local panel_states={}
     function nh.reserves_main()
-        return wanted() and not nh.art_only
+        return wanted() and not nh.art_only and not nh.no_snapshot
     end
 
     local function destroy_instance(reason)
@@ -73,7 +73,7 @@ return function(mod)
     end
 
     function nh.stop()
-        nh.pending=nil;nh.art_only=nil;nh.next_retry=0
+        nh.pending=nil;nh.art_only=nil;nh.no_snapshot=nil;nh.next_retry=0
         nh.hide()
         nh.prev_stocks=nil;nh.prev_active=false;nh.prev_warn=false;nh.prev_serial=nil
     end
@@ -86,6 +86,7 @@ return function(mod)
         nh.pending=nil;nh.art_only=nil
         destroy_instance("released")
         nh.owner_go=nil
+        nh.loaded_method=nil
         nh.pfb_res=nil;nh.pfb_holder=nil;nh.pfb_obj=nil;nh.next_retry=0
         nh.prev_stocks=nil;nh.prev_active=false;nh.prev_warn=false;nh.prev_serial=nil
     end
@@ -98,6 +99,12 @@ return function(mod)
     end
 
     local function lookup_panel(view,fullPath)
+        if nh.gui_comp and sdk.typeof then
+            local ok,obj=pcall(function()
+                return nh.gui_comp:call("getObject(System.String, System.Type)",fullPath,sdk.typeof("via.gui.Panel"))
+            end)
+            if ok and obj then return obj end
+        end
         local short=fullPath:match("([^/]+)$")
         for _,m in ipairs({"getObject","getPanelByPath","findPanel"}) do
             local ok,obj=pcall(function() return view:call(m,fullPath) end)
@@ -159,25 +166,36 @@ return function(mod)
         if not nh.instance then
             local pos=Vector3f and Vector3f.new and Vector3f.new(0,0,0) or {x=0,y=0,z=0}
             local inst=nil
-            if nh.pfb_holder and sdk.create_instance then
-                local okP,pobj=pcall(function() return sdk.create_instance("via.Prefab"):add_ref() end)
-                if okP and pobj then
-                    nh.pfb_obj=pobj
-                    pcall(function() pobj:call("set_Resource",nh.pfb_holder) end)
-                    pcall(function() pobj:call("set_Standby",true) end)
-                    local ok1,i1=pcall(function() return pobj:call("instantiate(via.vec3)",pos) end)
-                    if ok1 and i1 then inst=i1
-                    else
-                        local ok2,i2=pcall(function() return pobj:call("instantiate",pos) end)
-                        if ok2 and i2 then inst=i2 end
-                    end
+            -- Standby is asynchronous. Keep one prefab across retries.
+            if not nh.pfb_obj then
+                local obj=sdk.create_instance("via.Prefab")
+                if not obj then nh.stats.state="prefab_unavailable";return false end
+                nh.pfb_obj=obj:add_ref()
+                local td=obj.get_type_definition and obj:get_type_definition()
+                local pathSetter=td and td:get_method("set_Path(System.String)")
+                if pathSetter then
+                    pathSetter:call(obj,PFB_PATH)
+                    nh.stats.binding="path"
+                elseif nh.pfb_holder then
+                    obj:call("set_Resource",nh.pfb_holder)
+                    nh.stats.binding="holder"
+                else
+                    nh.stats.state="no_resource_binding"
+                    nh.pfb_obj=nil
+                    return false
                 end
+                obj:call("set_Standby",true)
+                nh.loaded_method=td and td:get_method("get_IsLoaded")
             end
-            if not inst and nh.pfb_res and nh.pfb_res.instantiate then
-                local okI,i3=pcall(function() return nh.pfb_res:instantiate(pos) end)
-                if okI and i3 then inst=i3 end
+            local obj=nh.pfb_obj
+            if nh.loaded_method and nh.loaded_method:call(obj)==false then
+                nh.stats.state="waiting_resource"
+                return false
             end
+            nh.stats.attempts=(nh.stats.attempts or 0)+1
+            inst=obj:call("instantiate(via.vec3)",pos)
             if not inst then
+                nh.next_retry=os.clock()+0.1
                 nh.stats.state="instantiate_pending"
                 return false
             end
@@ -207,6 +225,8 @@ return function(mod)
             if nh.stats.state~="controls_unresolved" then
                 nh.stats.fallbacks=nh.stats.fallbacks+1
             end
+            nh.stats.missing=""
+            for k in pairs(PANEL_PATHS) do if not nh.panels[k] then nh.stats.missing=nh.stats.missing.." "..k end end
             nh.stats.state="controls_unresolved"
             nh.next_retry=os.clock()+0.5
             return false
@@ -225,7 +245,7 @@ return function(mod)
         if stateName and panel_states[panel]~=stateName then
             if pcall(function() panel:call("set_PlayState",stateName) end) then panel_states[panel]=stateName end
         end
-        if frame~=nil then pcall(function() panel:call("set_PlayFrame",frame) end) end
+        if frame~=nil then pcall(function() panel:call("set_PlayFrame",frame+0.0) end) end
     end
 
     local function drive_controls(s)
@@ -294,13 +314,14 @@ return function(mod)
         if s and s.visible and not s.paused then emit_hud_audio(s)
         elseif not s or not s.visible then nh.prev_stocks=nil;nh.prev_serial=nil;nh.prev_warn=false;nh.prev_active=false end
         if not wanted() then
-            nh.pending=nil;nh.art_only=nil;nh.next_retry=0
-            if nh.instance or nh.drawing then
-                destroy_instance("disabled")
-            end
+            nh.pending=nil;nh.art_only=nil;nh.no_snapshot=nil;nh.next_retry=0
+            if nh.instance or nh.drawing then destroy_instance("disabled") end
+            nh.pfb_obj=nil;nh.loaded_method=nil
+            if not mod.cfg.native_hud then nh.stats.state="d2d_selected" end
             return
         end
-        if not s or not s.visible then
+        nh.no_snapshot=not s or not s.visible
+        if nh.no_snapshot then
             nh.pending=nil
             nh.hide()
             return
@@ -310,6 +331,8 @@ return function(mod)
             if not nh.prepare() then
                 nh.pending=nh.pending or now
                 if now-nh.pending>=2 then
+                    nh.stats.reason=nh.stats.state
+                    nh.pfb_obj=nil;nh.loaded_method=nil
                     nh.art_only=true
                     destroy_instance("d2d_only")
                 end
@@ -322,6 +345,21 @@ return function(mod)
             if not nh.drawing then
                 nh.gui_comp:call("set_Enabled",true)
                 nh.view:call("set_Visible",true)
+            end
+            if not nh.drawing or nh.stats.syncs%60==0 then
+                local function check(o,method)
+                    local ok,val=pcall(function() return o:call(method) end)
+                    if ok and val==false then return false end
+                    return true
+                end
+                if not check(nh.gui_comp,"get_Enabled") or not check(nh.view,"get_Visible")
+                    or not check(nh.panels.gauge_main,"get_Visible") then
+                    nh.stats.reason="hidden_after_enable"
+                    nh.stats.fallbacks=nh.stats.fallbacks+1
+                    nh.art_only=true
+                    destroy_instance("d2d_only")
+                    return
+                end
             end
             nh.drawing=true
             nh.stats.ready=true

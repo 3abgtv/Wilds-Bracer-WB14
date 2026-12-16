@@ -58,19 +58,19 @@ return function(mod)
         local sf=(startFrame or 0.0)+0.0
         local bf=blendFrames and (blendFrames+0.0) or 0.0
         if bf>0 and mp.crossfade~=nil and mp.smooth~=nil then
-            local okB=pcall(function()
-                layer:call(BLEND_SIG,bank,mot,sf,bf,mp.crossfade,mp.smooth)
+            local okB,result=pcall(function()
+                return layer:call(BLEND_SIG,bank,mot,sf,bf,mp.crossfade,mp.smooth)
             end)
-            if okB then
+            if okB and result~=false then
                 mp.stats.blends=mp.stats.blends+1
                 return true
             end
         end
-        local okC=pcall(function() layer:call(CHANGE_SIG,bank,mot,sf) end)
+        local okC,result=pcall(function() return layer:call(CHANGE_SIG,bank,mot,sf) end)
         if not okC then
-            okC=pcall(function() layer:call("changeMotion",bank,mot,sf) end)
+            okC,result=pcall(function() return layer:call("changeMotion",bank,mot,sf) end)
         end
-        return okC==true
+        return okC and result~=false
     end
 
     local function normalize_root(hunter,rate,session)
@@ -146,6 +146,7 @@ return function(mod)
         local layer=mod.cache.layer
         local hunter=mod.cache.hunter
         if not (spec and layer and hunter) then return false end
+        if spec.can_enter and not spec.can_enter() then return false end
         local prevBank=layer:call("get_MotionBankID")
         local prevMot=layer:call("get_MotionID")
         local ok=apply_motion(layer,spec.bank_id,spec.mot_id,spec.start_frame or 0.0,spec.blend_in or 5.0)
@@ -195,6 +196,11 @@ return function(mod)
         local p=mp.pending
         mp.pending=nil
         if not p then return false end
+        if os.clock()>p.expires then
+            mp.stats.timeouts=mp.stats.timeouts+1
+            return false
+        end
+        if not mod.same(p.hunter,mod.cache.hunter) then return false end
         return mp.commit(p.spec)
     end
 
@@ -217,6 +223,7 @@ return function(mod)
                 mod.input.mark_self_request(0.25)
             end
             mp.pending={
+                hunter=hunter,
                 spec=spec,
                 target_cat=c.cat,
                 target_idx=c.idx,
@@ -228,6 +235,8 @@ return function(mod)
             if not wasSame or spec.reenter then
                 mp.request_action(c.cat,c.idx)
                 mp.stats.carrier_requests=(mp.stats.carrier_requests or 0)+1
+                -- The native enter hook can commit during request_action.
+                if not mp.pending then return mp.active~=nil and mp.active.spec==spec end
                 _,_,_,curShort=mod.current_action(hunter)
             end
             if curShort==c.short and not (wasSame and spec.reenter) then

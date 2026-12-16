@@ -126,7 +126,17 @@ return function(mod)
         ensure_actions()
         local entry=carrierShort and p.action_map[carrierShort] or nil
         local carrier=entry and {short=carrierShort,cat=entry.cat,idx=entry.idx} or nil
+        if carrierShort and not entry then return false end
         local ok=mod.motion_player.play({
+            can_enter=function()
+                if not p.ready or mod.active_plugin~=p then return false end
+                if stageName=="gesture" then return mod.boost.can_activate() end
+                if stageName=="spiral" then
+                    if opts.already_active then return mod.boost.is_active() end
+                    return mod.boost.is_active() or mod.boost.can_activate()
+                end
+                return true
+            end,
             bank_id=p.bank_id,
             mot_id=motId,
             end_frame=endFrame or 120.0,
@@ -140,6 +150,7 @@ return function(mod)
             ex_window=(stageName=="spiral" or stageName=="kinsect_slash") and ("wp10_"..stageName) or nil,
             lock_weapon_constraint=opts.lock_weapon_constraint==true,
             on_entered=function()
+                if opts.enter then opts.enter() end
                 p.state.stage=stageName
                 p.state.mot_id=motId
                 p.state.end_frame=endFrame or 120.0
@@ -150,26 +161,51 @@ return function(mod)
                 p.state.mot_id=nil
             end,
         })
-        if ok then
-            p.state.stage=stageName
-            p.state.mot_id=motId
-            p.state.end_frame=endFrame or 120.0
+        if not mod.motion_player.active then
+            p.state.stage=nil;p.state.mot_id=nil;p.state.carrier_action=nil
         end
         return ok
     end
 
+    local function speed(h)
+        local ok,v=pcall(function() return h:call("get_ActionMotionSpeed") end)
+        return ok and mod.scalar(v) or nil
+    end
     local function restore_speed()
-        if p.state.speed_applied and mod.cache.hunter then
-            pcall(function() mod.cache.hunter:call("set_ActionMotionSpeed",1.0) end)
-            p.state.speed_applied=false
+        local saved=p.state.speed_applied
+        if not saved then return end
+        p.state.speed_applied=false
+        if not mod.same(saved.hunter,mod.cache.hunter) then return end
+        local current=speed(saved.hunter)
+        if current and math.abs(current-saved.target)<0.0001 then
+            pcall(function() saved.hunter:call("set_ActionMotionSpeed",saved.base) end)
         end
     end
-
+    local function apply_speed(h)
+        if not h or p.state.speed_applied then return end
+        local base=speed(h)
+        if not base or base<=0 then return end
+        local target=base*p.aerial_speed
+        local ok,result=pcall(function() return h:call("set_ActionMotionSpeed",target) end)
+        if ok and result~=false then
+            p.state.speed_applied={hunter=h,base=base,target=target}
+            p.stats.aerial_boosts=p.stats.aerial_boosts+1
+        end
+    end
+    local function get_frame(layer)
+        if not layer then return 0 end
+        local ok,v=pcall(layer.call,layer,"get_Frame")
+        return ok and mod.scalar(v) or 0
+    end
+    local function clear_handling()
+        p.state.triple_up=false;p.state.charge_lv=0
+        p.state.kinsect_charge=0;p.state.powder_fired=false
+    end
     local function sync_handling()
         local hnd=mod.cache.handling
-        if not hnd then return end
-        local tripleT=mod.scalar(pcall(function() return hnd:get_field("TrippleUpTimer") end) and hnd:get_field("TrippleUpTimer") or 0) or 0
-        p.state.triple_up=tripleT>0.0
+        if not hnd then clear_handling();return end
+        local okT,t=pcall(hnd.get_field,hnd,"TrippleUpTimer")
+        p.state.triple_up=(okT and mod.scalar(t) or 0)>0
         local okC,clv=pcall(function() return hnd:get_field("ChargeAttackLv") end)
         p.state.charge_lv=(okC and mod.valid(clv)) and clv or 0
         local okIC,ict=pcall(function() return hnd:get_field("InsectChargeTimer") end)
@@ -216,6 +252,7 @@ return function(mod)
 
     function p.on_teardown(m,reason)
         restore_speed()
+        clear_handling()
         if mod.motion_player then mod.motion_player.stop(reason or "teardown",false) end
         p.state.stage=nil;p.state.mot_id=nil;p.state.carrier_action=nil;p.state.preview_id=nil
         p.bank_part=nil
@@ -224,6 +261,7 @@ return function(mod)
 
     function p.on_emergency_reset(m)
         restore_speed()
+        clear_handling()
         if mod.motion_player then mod.motion_player.stop("emergency_reset",false) end
         p.state.stage=nil;p.state.mot_id=nil;p.state.preview_id=nil
         if mod.cache.hunter then pcall(function() mod.cache.hunter:call("setBaseActionToIdle") end) end
@@ -232,36 +270,34 @@ return function(mod)
     function p.trigger_gesture(seamless)
         local drawn=mod.is_weapon_drawn()
         local mot=drawn and 0 or 4 -- wpEX10_00_000 (drawn) / 004 (stowed)
-        local ok=play_ex(mot,drawn and 110 or 130,"gesture",seamless and nil or (drawn and "cIdle" or nil),{lock_weapon_constraint=not drawn})
-        if ok then p.stats.gestures=p.stats.gestures+1 end
-        return ok
+        return play_ex(mot,drawn and 110 or 130,"gesture",drawn and not seamless and "cIdle" or nil,{
+            lock_weapon_constraint=not drawn,
+            enter=function()
+                mod.boost.activate("gesture",false)
+                p.stats.gestures=p.stats.gestures+1
+            end})
     end
 
     function p.trigger_spiral()
-        if not mod.boost.is_active() and not mod.boost.can_activate() then return false end
-        if not mod.boost.is_active() then
-            if not mod.boost.activate("boost_driver",false) then return false end
-        else
-            mod.boost.activate("boost_driver_refresh",true)
-        end
+        local active=mod.boost.is_active()
+        if not p.ready or (not active and not mod.boost.can_activate()) then return false end
         ensure_actions()
         local carrier=p.action_map["cHoldAttackSuper"] and "cHoldAttackSuper" or (p.action_map["cBatonSpinSlashSuper"] and "cBatonSpinSlashSuper" or "cIdle")
-        if play_ex(8,274,"spiral",carrier,{reenter=(carrier~="cIdle")}) then -- wpEX10_00_010 Boosted Offset Spiral
-            p.stats.spirals=p.stats.spirals+1
-            return true
-        end
-        return false
+        return play_ex(8,274,"spiral",carrier,{reenter=carrier~="cIdle",already_active=active,
+            enter=function()
+                if not mod.boost.is_active() then mod.boost.activate("boost_driver",false) end
+                p.stats.spirals=p.stats.spirals+1
+            end})
     end
 
     function p.trigger_kinsect_slash()
         ensure_actions()
         local carrier=p.action_map["cBatonSSlashSuper"] and "cBatonSSlashSuper" or (p.action_map["cBatonSpinSlashSuper"] and "cBatonSpinSlashSuper" or "cIdle")
-        if play_ex(24,150,"kinsect_slash",carrier,{reenter=(carrier~="cIdle")}) then -- wpEX10_00_024 Kinsect Slash Combo
-            p.stats.kinsect_slashes=p.stats.kinsect_slashes+1
-            trigger_multi_extract(mod.cache.handling)
-            return true
-        end
-        return false
+        return play_ex(24,150,"kinsect_slash",carrier,{reenter=carrier~="cIdle",
+            enter=function()
+                p.stats.kinsect_slashes=p.stats.kinsect_slashes+1
+                trigger_multi_extract(mod.cache.handling)
+            end})
     end
 
     function p.is_offset_window(m,act,cat,idx,short,frame)
@@ -319,7 +355,7 @@ return function(mod)
         if mod.boost.is_active() then
             local _,_,_,short=mod.current_action(mod.cache.hunter)
             if DESC_SLASH_CLASSES[short] and mod.cache.layer then
-                local f=mod.scalar(pcall(function() return mod.cache.layer:call("get_Frame") end) and mod.cache.layer:call("get_Frame") or 0) or 0
+                local f=get_frame(mod.cache.layer)
                 if f>=24.0 then return true end
             end
         end
@@ -333,11 +369,7 @@ return function(mod)
 
         -- 3-Extract + Boost aerial attack speed bonus
         if mod.boost.is_active() and p.state.triple_up and AERIAL_CLASSES[short] then
-            if not p.state.speed_applied and mod.cache.hunter then
-                pcall(function() mod.cache.hunter:call("set_ActionMotionSpeed",p.aerial_speed) end)
-                p.state.speed_applied=true
-                p.stats.aerial_boosts=p.stats.aerial_boosts+1
-            end
+            apply_speed(mod.cache.hunter)
         else
             restore_speed()
         end
@@ -353,7 +385,7 @@ return function(mod)
         end
 
         -- Active EX stage progression (using L0 motion_player stale-guarded frame sampling)
-        if mod.motion_player and mod.motion_player.stage()=="spiral" then
+        if mod.motion_player and p.state.stage=="spiral" and mod.motion_player.active then
             local f,ready=mod.motion_player.sample_frame()
             if ready and f and f>=48.0 then
                 local fu=mod.input.consume_followup and mod.input.consume_followup({"dodge","primary","secondary"})
@@ -384,9 +416,7 @@ return function(mod)
                 if mod.boost.is_active() then
                     mod.boost.deactivate(true,"manual_toggle")
                 elseif mod.boost.can_activate() then
-                    if mod.boost.activate("gesture",false) then
-                        p.trigger_gesture(false)
-                    end
+                    p.trigger_gesture(false)
                 end
             end
         elseif cmd=="driver" then
@@ -395,7 +425,7 @@ return function(mod)
                 p.trigger_spiral()
             elseif TORNADO_CLASSES[short] or DESC_SLASH_CLASSES[short] then
                 local gate=TORNADO_CLASSES[short] and TORNADO_CANCEL_FRAME or DESC_CANCEL_FRAME
-                local cf=layer and mod.scalar and mod.scalar(pcall(function() return layer:call("get_Frame") end) and layer:call("get_Frame") or 0) or 0
+                local cf=get_frame(mod.cache.layer)
                 if cf>=gate then
                     mod.input.consume("driver")
                     p.trigger_spiral()

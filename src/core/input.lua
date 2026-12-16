@@ -38,6 +38,11 @@ return function(mod)
     end
 
     mod.input=inp
+    function inp.flash_press(k,old)
+        if not old or k.dodge or k.secondary or k.special_b or k.combo_sp_primary or k.combo_sp_secondary
+            or k.combo_primary_secondary or k.combo_sp_all or k.combo_sp_02 then return false end
+        return (k.spirit and not old.spirit and not k.primary) or (k.primary and not old.primary and not k.spirit) or false
+    end
     mod.stats.input=inp.stats
 
     function inp.add_action_listener(fn)

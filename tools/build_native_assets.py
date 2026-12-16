@@ -108,6 +108,8 @@ def patch_sbnk_bank_id(sbnk: bytes, stem: str) -> tuple[bytes, int, list[int]]:
     bkhd_sz, wwise_ver = struct.unpack_from("<II", sbnk, 4)
     assert wwise_ver == 145, f"Expected Wwise v145, got {wwise_ver}"
     out = bytearray(sbnk)
+    old_id = struct.unpack_from("<I", sbnk, 12)[0]
+    plays = 0
     new_id = fnv1_32(stem)
     struct.pack_into("<I", out, 0x0C, new_id)
 
@@ -121,13 +123,25 @@ def patch_sbnk_bank_id(sbnk: bytes, stem: str) -> tuple[bytes, int, list[int]]:
             end = pos + 8 + sz
             for _ in range(cnt):
                 if q + 9 > end:
-                    break
+                    raise ValueError("Truncated HIRC header")
                 otype = out[q]
                 osz, oid = struct.unpack_from("<II", out, q + 1)
+                obj_end = q + 5 + osz
+                if osz < 4 or obj_end > end or obj_end > len(out):
+                    raise ValueError("Invalid HIRC object size")
+                # v145 local Play action. Only edit the verified bank field.
+                if otype == 3 and out[q+9:q+11] == b"\x03\x04":
+                    if osz not in (22, 32) or struct.unpack_from("<I", out, obj_end-8)[0] != old_id:
+                        raise ValueError(f"Unexpected play action layout or foreign bank in {stem}: {oid:#x}")
+                    struct.pack_into("<I", out, obj_end-8, new_id)
+                    plays += 1
                 if otype == 4:
                     events.append(oid)
                 q += 5 + osz
         pos += 8 + sz
+    expected = {"wb14_gauntlet": 28, "wb14_hud_gui025000": 32}.get(stem)
+    if expected is not None and plays != expected:
+        raise ValueError(f"Expected {expected} local Play actions, found {plays}")
     return bytes(out), new_id, events
 
 
@@ -486,14 +500,19 @@ def build_wb14_hud_pfb(retail_gui020000: bytes) -> bytes:
         + encode_rsz_wstr(gui_p)
         + raw_d[0xC0:-5]
     )
-    return build_pfb18(
-        [(0, 0, 0)],
-        [gui_p],
-        b"",
-        [1, 2, 3],
-        insts[:4],
-        new_rsz_data,
-    )
+    # Preserve the retail reference table, string offsets and absolute RSZ alignment.
+    assert struct.unpack_from("<iii", retail_gui020000, 56) == (0, -1, 3)
+    assert struct.unpack_from("<4I", retail_gui020000, rsz_off + 48) == (1, 2, 3, 4)
+    out = bytearray(retail_gui020000[:rsz_off + data_off])
+    resource = struct.unpack_from("<Q", out, struct.unpack_from("<Q", out, 32)[0])[0]
+    path = (gui_p + "\0").encode("utf-16le")
+    assert resource + len(path) == rsz_off and len(out) % 16 == 0
+    out[resource:rsz_off] = path
+    struct.pack_into("<i", out, 64, 2)  # Transform and GUI only
+    struct.pack_into("<II", out, rsz_off + 8, 3, 4)
+    struct.pack_into("<I", out, rsz_off + 60, 0)
+    struct.pack_into("<Q", out, rsz_off + inst_off + 32, 0)
+    return bytes(out) + new_rsz_data
 
 
 def convert_beta_mesh_to_retail(bb: bytes) -> bytes:

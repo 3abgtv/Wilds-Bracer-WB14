@@ -74,6 +74,25 @@ assert(#soundMock.loaded==1+(arm and 1 or 0)+(hud and 1 or 0))
 d2dInitCb();tick(2,.05)
 assert(not mod.native_hud.instance and not mod.hud.visible())
 local cam=mod.presentation
+for _,dist in ipairs({3.6,4.349,4.35,4.351,5,6.5}) do
+    for _,key in ipairs({"contact","snap","cuts","settle","launch","chase"}) do
+        local goal=cam.distance(key,dist,cam.view("wp03",key)[3],1)
+        assert(goal<=dist and goal>=dist-1.10001)
+    end
+    assert(cam.distance("cross",dist,10,1)<=dist+1.25)
+end
+assert(cam.distance("contact",3.6,6,1)==3.6)
+if all then
+    for _,wp in ipairs({3,9,3,9}) do
+        wpType=wp;tick(5,.05)
+        assert(mod.active_plugin.wp_type==wp)
+        assert(not cam.cb_main(true,false)) -- D2D reset
+        d2dInitCb();d2dPaintCb();d2dPaintCb();tick(4,.05)
+        assert(not cam.cb_main(true,false))
+        assert(mod.native_hud.reserves_main() and mod.native_hud.is_drawing())
+        d2dInitCb();tick(2,.05)
+    end
+end
 local shot={value={0,1,5,45,0},velocity={}}
 local g=cam.view("wp03","snap")
 assert(cam.camera(shot,g,.3,-.6,.8,2.5,50) and shot.value[4]==50)

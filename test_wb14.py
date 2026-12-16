@@ -135,6 +135,7 @@ function layerObj:call(k,b,i,f,bf,mode,curve)
     if k=="get_MotionID" then return curMotId end
     if k=="get_Frame" then return motionFrame end
     if k:match("^changeMotion") then
+        if self.reject then return false end
         curBankId=b; curMotId=i
         if not staleFrameOnChange then motionFrame=f or 0.0 end
         if bf~=nil then lastBlendArgs={b=b,i=i,f=f,bf=bf,mode=mode,curve=curve} end
@@ -200,6 +201,7 @@ function hunterObj:call(k,a,b,c)
     if k=="get_IsWeaponOn" then return weaponDrawn end
     if k=="get_IsInAllTent" then return inTentFlag end
     if k=="get_HunterSkill" then return skillObj end
+    if k=="get_ActionMotionSpeed" then return motionSpeed end
     if k=="set_ActionMotionSpeed" then motionSpeed=a end
     if k=="get_ActionRootTransRate" then return {x=rootTransRate.x,y=rootTransRate.y,z=rootTransRate.z} end
     if k=="set_ActionRootTransRate(via.vec3)" then rootTransRate={x=a.x,y=a.y,z=a.z}; return true end
@@ -814,6 +816,14 @@ assert(math.abs(motionSpeed-1.20)<0.001, "Expected 1.20x aerial speed with 3-Ext
 curActionShort="cIdle"; tick(1, 0.016)
 assert(math.abs(motionSpeed-1.0)<0.001, "Expected motionSpeed restored to 1.0")
 
+motionSpeed=.85;curActionShort="cSelfJump";tick(3,.016)
+assert(math.abs(motionSpeed-1.02)<.001)
+curActionShort="cIdle";tick(1,.016);assert(motionSpeed==.85)
+curActionShort="cSelfJump";tick(1,.016);motionSpeed=.7
+curActionShort="cIdle";tick(1,.016);assert(motionSpeed==.7)
+motionSpeed=0;curActionShort="cSelfJump";tick(1,.016);assert(motionSpeed==0)
+curActionShort="cIdle";tick(1,.016);motionSpeed=1
+
 -- 7. Hot-swap to unregistered Wp04 cleanly detaches Wp10 Bank 9600 and short-circuits, then swap back reattaches
 wpType=4; curActionShort="cIdle"; tick(1, 0.016)
 assert(mod.active_plugin==nil, "expected nil plugin for unregistered Wp04")
@@ -966,11 +976,40 @@ assert(mod.stats.motion_player.blends>=1)
 mod.motion_player.stop("test_reset", false)
 curBankId=20; curMotId=0; curActionShort="cIdle"; motionFrame=0
 deferCarrier=true
+mod.boost.deactivate(false,"test_reset");mod.boost.state.reserve=300
+do
+ local ig=mod.active_plugin
+ local n=ig.stats.spirals
+ ig.ready=false;assert(not ig.trigger_spiral());ig.ready=true
+ assert(ig.trigger_spiral() and not ig.state.stage)
+ mod.motion_player.pending.expires=-1
+ assert(not mod.motion_player.commit_pending())
+ layerObj.reject=true
+ assert(ig.trigger_spiral() and not mod.motion_player.commit_pending())
+ assert(not ig.trigger_gesture(false))
+ layerObj.reject=nil
+ assert(ig.trigger_spiral())
+ mod.boost.state.reserve=0
+ assert(not mod.motion_player.commit_pending() and not ig.state.stage)
+ mod.boost.state.reserve=300
+ assert(not mod.boost.is_active() and mod.boost.state.reserve==300 and ig.stats.spirals==n)
+end
 keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false
+assert(not mod.boost.is_active() and mod.boost.state.reserve==300)
 assert(curBankId==20 and mod.motion_player.pending~=nil and mod.stats.motion_player.deferred>=1, "Expected deferred carrier commit before doEnter")
 curActionShort="cHoldAttackSuper"
 enterHook.pre({[2]=hunterObj, [3]={_Category=0, _Index=3}})
 assert(curBankId==9600 and curMotId==8 and mod.active_plugin.state.stage=="spiral" and mod.motion_player.pending==nil, "Deferred carrier did not commit on doBaseActionEnter")
+assert(mod.boost.is_active() and mod.boost.state.reserve==200)
+do
+ local b=mod.boost.state
+ b.remaining=3.25
+ local serial=b.serial
+ assert(mod.active_plugin.trigger_spiral())
+ enterHook.pre({[2]=hunterObj, [3]={_Category=0, _Index=3}})
+ assert(b.serial==serial and b.remaining==3.25 and b.reserve==200)
+ b.remaining=b.duration
+end
 deferCarrier=false
 tick(1, 0.016)
 
@@ -1353,7 +1392,8 @@ nativeMockEnabled=true
 assert(not mod.hud.surface_ready() and not mod.native_hud.instance)
 d2dInitCb();d2dPaintCb();d2dPaintCb()
 for i=1,3 do now=now+0.06; if preUpdateCb then preUpdateCb() end; if updateCb then updateCb() end; if frameCb then frameCb() end end
-assert(host.native_hud_drawing()==true, "Expected host.native_hud_drawing()==true in hosted mode when mock prefab active")
+assert(host.native_hud_drawing() and mod.native_hud.reserves_main())
+assert(not mod.presentation.cb_main(true,false))
 assert(not host.route_gauntlet_audio("on_flash",404,1))
 mod.cfg.boost_audio=true;mod.boost_audio.request.gauntlet=true
 for i=1,40 do now=now+0.06;mod.tick() end
@@ -1453,7 +1493,7 @@ def verify_real_hosted_engines_lua54() -> None:
             assert "linear=true" not in src, "wp03_engine should preserve original sheathe_timing curve"
             assert "{name='getSkillWpOffIaiMotionSpeedRate',np=1}" not in src, "wp03_engine still calls np=1"
         else:
-            for marker in ("native_hud.reserves_main()", "route_gauntlet_audio(name", 'if v.regen or(hud.editing("energy"))then', "hud.phials.draw"):
+            for marker in ("presentation.cb_main(", "route_gauntlet_audio(name", 'if v.regen or(hud.editing("energy"))then', "hud.phials.draw"):
                 assert marker in src, f"wp09_engine missing fix/preserved marker: {marker}"
         # Syntax-compile & verify chunk under Lua 5.4
         rt = LuaRuntime()
