@@ -175,6 +175,7 @@ return function(mod)
                     if not mod.alive or not mod.cfg.enabled then return end
                     local h=sdk.to_managed_object(args[2])
                     if not mod.input_weapon_is_current(h) then return end
+                    mod.command_result.invalidate()
                     local cat,aidx=nil,nil
                     pcall(function()
                         if aidTD and sdk.get_native_field then
@@ -187,7 +188,7 @@ return function(mod)
                     end)
                     local pending=mod.motion_player and mod.motion_player.pending
                     if pending then
-                        st.wb14_enter={hunter=h,cat=cat,idx=aidx,pending=pending}
+                        st.wb14_enter={scope=mod.command_result.scope(),plugin=mod.active_plugin,hunter=h,cat=cat,idx=aidx,pending=pending}
                     else
                         inp.on_action_enter(cat,aidx,nil)
                     end
@@ -197,7 +198,7 @@ return function(mod)
                     local st=thread.get_hook_storage()
                     local e=st.wb14_enter
                     st.wb14_enter=nil
-                    if e and mod.alive and mod.cfg.enabled and mod.same(e.hunter,mod.cache.hunter) then
+                    if e and mod.command_result.current(e.scope,e.plugin,e.hunter) then
                         if mod.motion_player.pending==e.pending then
                             local short=nil
                             if e.cat==nil or e.idx==nil then

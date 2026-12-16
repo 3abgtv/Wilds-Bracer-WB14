@@ -66,6 +66,7 @@ return function(mod)
     end
 
     function mod.teardown_active(reason)
+        mod.command_result.invalidate()
         local prev=mod.active_plugin
         if prev then
             if prev.on_teardown then

@@ -8,6 +8,17 @@ return function(mod)
     mod.stats.command_result=cr
 
     local cancelHooked=false
+    -- One generation per local action. A switch away and back can reuse both
+    -- the same plugin table and the same managed character.
+    local generation=0
+    function cr.invalidate()
+        generation=generation+1
+    end
+    function cr.scope() return generation end
+    function cr.current(scope,plugin,hunter)
+        return mod.alive and mod.cfg.enabled and scope==generation
+            and plugin==mod.active_plugin and mod.input_weapon_is_current(hunter)
+    end
 
     function cr.add_handler(label,prepare,apply,interested)
         cr.handlers[#cr.handlers+1]={
@@ -29,6 +40,7 @@ return function(mod)
     function cr.install()
         if cr.installed then return true end
         local ok1,m1=pcall(mod.bind_method,"app.PlayerUtil","checkCommandResult(app.cPlayerBTableCommandWork, app.HunterDef.BTABLE_COMMAND_OPTION, app.PlayerCommand.TYPE)")
+        if not ok1 then m1=nil end
         if not m1 then
             local td=sdk.find_type_definition("app.PlayerUtil")
             if td then
@@ -54,6 +66,7 @@ return function(mod)
                 local cmd=sdk.to_int64(args[4])
                 local opt=sdk.to_int64(args[3])
 
+                local scope=generation
                 local l0={}
                 for _,h in ipairs(cr.handlers) do
                     if matches(h.interested,cmd) and h.prepare then
@@ -79,7 +92,7 @@ return function(mod)
                 if #l0>0 or pluginTicket~=nil then
                     cr.calls=cr.calls+1
                     st.wb14_cmd={
-                        l0=l0,
+                        scope=scope,l0=l0,
                         plugin=plugin,
                         plugin_ticket=pluginTicket,
                         hunter=hunter,
@@ -91,7 +104,7 @@ return function(mod)
                 local st=thread.get_hook_storage()
                 local call=st.wb14_cmd
                 st.wb14_cmd=nil
-                if not call then return ret end
+                if not call or not cr.current(call.scope,call.plugin,call.hunter) then return ret end
 
                 local orig=mod.hook_bool(ret)
                 local val=orig
@@ -99,6 +112,7 @@ return function(mod)
                 for _,entry in ipairs(call.l0 or {}) do
                     if entry.handler and entry.handler.apply then
                         local okA,newVal=pcall(entry.handler.apply,entry.ticket,call.cmd,call.opt,val)
+                        if generation~=call.scope then return ret end
                         if okA and type(newVal)=="boolean" then
                             val=newVal
                         elseif not okA then
@@ -117,7 +131,7 @@ return function(mod)
                     end
                 end
 
-                if val~=orig then
+                if val~=orig and generation==call.scope and mod.alive and mod.cfg.enabled then
                     cr.overrides=cr.overrides+1
                     return val and sdk.to_ptr(1) or sdk.to_ptr(0)
                 end
@@ -138,17 +152,19 @@ return function(mod)
                     local ctrl=sdk.to_managed_object(args[2])
                     if not ctrl then return end
                     local cancelIdx=sdk.to_int64(args[3])
+                    local scope,hunter=generation,mod.cache.hunter
+                    if not hunter then return end
                     local okP,ticket=pcall(plugin.on_cancel_check,mod,ctrl,cancelIdx)
-                    if okP and ticket~=nil then
-                        st.wb14_cancel=ticket
+                    if okP and type(ticket)=="boolean" then
+                        st.wb14_cancel={scope=scope,hunter=hunter,plugin=plugin,value=ticket}
                     end
                 end,function(ret)
                     local st=thread.get_hook_storage()
                     local t=st.wb14_cancel
                     st.wb14_cancel=nil
-                    if type(t)=="boolean" then
+                    if t and cr.current(t.scope,t.plugin,t.hunter) then
                         cr.overrides=cr.overrides+1
-                        return t and sdk.to_ptr(1) or sdk.to_ptr(0)
+                        return t.value and sdk.to_ptr(1) or sdk.to_ptr(0)
                     end
                     return ret
                 end)
