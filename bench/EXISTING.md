@@ -7,7 +7,7 @@
 | 症状 | 先查这里 | 可公开复现的检查 |
 |---|---|---|
 | 三把都扣错豆、暂停失效、切换重复扣费 | `src/boost/state.lua`、`src/core/player.lua`、`src/core/weapon_host.lua` | `existing` 和 `existing --release` |
-| 键鼠、摇杆组合键、翻滚前摇 | `src/core/input.lua`、`dodge_delay.lua`、`tools/port_ref_weapons.py` 的手柄桥接 | `existing`，再测实机输入边沿 |
+| 键鼠、摇杆组合键、翻滚前摇 | `src/core/input.lua`、`dodge_delay.lua`、`tools/port_ref_weapons.py` 的手柄桥接 | `existing`，再测实机改键、专用键回退、手柄自定义组合、长按和菜单关闭边沿 |
 | 操虫棍动作、打断、派生 | `src/weapons/wp10_insect_glaive.lua`、`src/core/motion_player.lua`、`test_wb14.py` 中的 `TESTS` | `existing wp10` |
 | 太刀或盾斧专属动作逻辑 | `tools/port_ref_weapons.py`、`src/weapons/wp03_long_sword.lua` 或 `wp09_charge_blade.lua` | `adapt` 和 `existing --release` |
 | 伤害、体力、卡肉 | `src/core/combat_rules.lua`、`src/combat/damage.lua`、武器插件 | 对照 [DEMO 数据](../docs/DEMO_1.2.0.md)，给出原始值、预期与误差 |

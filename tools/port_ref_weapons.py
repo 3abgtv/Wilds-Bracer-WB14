@@ -89,6 +89,7 @@ end
     patch('        local id=kind..":"..tostring(style)..":"..tostring(glyph)', '''        local cfg=mod.wb14.cfg
         local preset=kind=="neutral" and cfg.pad_boost_preset or kind=="driver" and cfg.pad_driver_preset or 1
         if preset==3 then return {"-"} end
+        if preset==4 then return {"Custom"} end
         local id=kind..":"..tostring(style)..":"..tostring(glyph)..":"..tostring(preset)''')
     patch('        local family=labels[style]or labels[2];local result={}', '''        if preset==2 and map then
             if kind=="neutral" then keys=map.alt_neutral

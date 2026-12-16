@@ -29,11 +29,18 @@ return function(mod)
     }
     -- Only remapped PAD actions may supply the modifier. Merged PC inputs
     -- are deliberately excluded, even when they share a game action.
+    -- Bit order matches the settings panel. Only sample remapped PAD actions.
+    local function matches(mask,l3,r3,shoulder,lb)
+        return mask and mask>0 and (mask%2==0 or l3) and (mask%4<2 or r3)
+            and (mask%8<4 or shoulder) and (mask<8 or lb)
+    end
     function inp.pad_chords(l3,r3,shoulder,lb,primary,secondary)
         local sticks=l3 and r3
         local bp,dp=mod.cfg.pad_boost_preset or 1,mod.cfg.pad_driver_preset or 1
         local neutral=(bp==1 and sticks) or (bp==2 and lb and l3)
+            or (bp==4 and matches(mod.cfg.pad_boost_mask,l3,r3,shoulder,lb))
         local modifier=(dp==1 and (shoulder or sticks)) or (dp==2 and sticks)
+            or (dp==4 and matches(mod.cfg.pad_driver_mask,l3,r3,shoulder,lb))
         return not not neutral,not not (modifier and primary and secondary),not not modifier
     end
 

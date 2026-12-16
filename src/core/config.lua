@@ -33,6 +33,7 @@ return function(mod)
         enable_driver_hotkey=true,
         pad_boost_preset=1,
         pad_driver_preset=1,
+        pad_boost_mask=3,pad_driver_mask=4,
         boost_status=false,demo_defaults_v1=true,
         ls_double_cost=40.0,ls_cost_v2=true,
         boost_focus=true,
@@ -140,8 +141,12 @@ return function(mod)
         clamp_cfg("hud_x",0.0,1.0)
         clamp_cfg("hud_y",0.0,1.0)
         clamp_cfg("input_buffer",0.1,1.0)
-        clamp_cfg("pad_boost_preset",1,3)
-        clamp_cfg("pad_driver_preset",1,3)
+        for _,slot in ipairs({"pad_boost_preset","pad_driver_preset","pad_boost_mask","pad_driver_mask"}) do
+            local value=saved and saved[slot]
+            local max=slot:match("mask$") and 15 or 4
+            if type(value)~="number" or value%1~=0 or value<1 or value>max then value=defaults[slot] end
+            mod.cfg[slot]=value
+        end
         clamp_cfg("ui_tab",1,5)
         clamp_cfg("dodge_delay_scope",1,3)
         clamp_cfg("dodge_delay_ms",20,150)

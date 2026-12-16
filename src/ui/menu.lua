@@ -118,8 +118,8 @@ return function(mod)
         local uName=hk and hk.name(hk.get("ui_toggle_key"),hk.defaults.ui_toggle_key) or "F9"
         local bName=hk and hk.name(hk.get("boost_key",wpId),hk.defaults.boost_key) or "G"
         local dName=hk and hk.name(hk.get("driver_key",wpId),hk.defaults.driver_key) or "Z"
-        local pbLabel=(t.pad_boost_opts and t.pad_boost_opts[cfg.pad_boost_preset or 1]) or "L3+R3"
-        local pdLabel=(t.pad_driver_opts and t.pad_driver_opts[cfg.pad_driver_preset or 1]) or "RB+Y+B"
+        local pbLabel=hk.pad_label(t,"boost")
+        local pdLabel=hk.pad_label(t,"driver")
         return uName,bName,dName,pbLabel,pdLabel
     end
 
