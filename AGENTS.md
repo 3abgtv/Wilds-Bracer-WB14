@@ -1,5 +1,7 @@
 # 给 WB14 贡献 Agent
 
+可直接从 main 派生分支，使用当前仓库的 bench/ 工具，无需第二份 checkout。先读 [CONTRIBUTING](CONTRIBUTING.md) 与 [SDK 和调试手册](bench/DEVELOP.md)。下文的 ../wb14-bench/ 在单目录模式下替换为 ./。完成后执行 python -B bench/kit.py audit，提供已有武器回归和打包结果。不得更改工作流权限或泄露资源。
+
 先读用户目标和目标仓库作用域内的指令。此文件说明工作台用法。两个仓库并排时，须把本文件路径明确告诉 Agent，工具不会自动把本文件加载到另一个仓库。
 
 ## 可复制的任务提示词

@@ -9,6 +9,7 @@ return function(mod)
 
     function mod.register_weapon(plugin)
         assert(type(plugin)=="table" and type(plugin.wp_type)=="number","Invalid weapon plugin")
+        assert(not mod.weapons[plugin.wp_type],"Duplicate weapon type")
         mod.weapons[plugin.wp_type]=plugin
         if plugin.install and not plugin._installed then
             local ok,err=pcall(plugin.install,mod)

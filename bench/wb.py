@@ -33,7 +33,7 @@ def scaffold(key, slug):
 
 
 def create(build, key, slug):
-    require(not (ROOT/"bench/wb.py").exists(), "Run new from a main-based checkout, not the bench toolkit")
+    require(not (ROOT/"BENCH_ONLY.md").exists(), "Use a main-based checkout")
     require(key not in build.WEAPON_REGISTRY, "Already registered: "+key)
     module, paths = scaffold(key, slug)
     require(not list((ROOT/"src/weapons").glob(key+"_*.lua")), "Existing weapon module")
@@ -48,6 +48,7 @@ def create(build, key, slug):
     require(isinstance(reg, ast.Dict) and lines[reg.end_lineno-1].strip()==b"}", "Registry layout changed")
     code = "Wp"+key[2:]
     entry = f'''    "{key}": {{
+        "sdk_min": "{build.SDK_VERSION}",
         "code": "{code}",
         "module": "{module}",
         "asset_dir": ASSETS_DIR / "{key}",

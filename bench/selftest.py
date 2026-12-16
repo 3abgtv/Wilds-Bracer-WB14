@@ -33,6 +33,8 @@ with tempfile.TemporaryDirectory() as tmp:
     if len(sys.argv)>1:
         release = str(Path(sys.argv[1]).resolve())
         for hosted in ("wp03","wp09"):
+            if ("def refine_"+hosted+"(") in (work/"tools/port_ref_weapons.py").read_text("utf8"):
+                continue  # real refinements are covered by the checkout-level hosted run
             run("adapt",hosted)
             run("adapt",hosted,rejected="Existing refinement")
             run("existing","--release",release,rejected="refinement has no effect")
@@ -52,10 +54,37 @@ with tempfile.TemporaryDirectory() as tmp:
     table = next(n.value for n in ast.parse((work/"build.py").read_bytes()).body
                  if isinstance(n,ast.Assign) and getattr(n.targets[0],"id","")=="WEAPON_REGISTRY")
     used = {ast.literal_eval(k) for k in table.keys}
-    key = next(f"wp{i:02}" for i in range(14) if f"wp{i:02}" not in used)
+    key = next((f"wp{i:02}" for i in range(14) if f"wp{i:02}" not in used),None)
+    if key is None:
+        print("No open slots. Generator smoke test skipped.")
+        sys.exit(0)
     run("new",key,"sample")
     run("new",key,"duplicate",rejected="Already registered")
     run("check",key)
+    if len(sys.argv)>1:
+        kit=tool.with_name("kit.py")
+        shutil.copyfile(root/"tools/build_motbank.py",work/"tools/build_motbank.py")
+        shutil.copytree(root/"docs/registry",work/"docs/registry")
+        def verify(*args,expected=None):
+            child=subprocess.run([sys.executable,"-B",str(kit),*args],cwd=work,capture_output=True)
+            if expected:
+                if not child.returncode or expected.encode() not in child.stderr:
+                    raise RuntimeError(child.stderr)
+            elif child.returncode:
+                raise RuntimeError(child.stderr)
+            print("PASS",args[0],expected or "candidate")
+        verify("pack",key,release)
+        resource=work/"docs/registry/resources.csv"
+        old=resource.read_bytes()
+        for kind,ident in (("motion","9600"),("sound","405222253")):
+            resource.write_bytes(old+f"{key},{kind},{ident},natives/stm/wb_boost/{key}/probe.bin\n".encode())
+            verify("audit",expected="Duplicate "+kind)
+        resource.write_bytes(old)
+        py=work/"build.py"
+        original=py.read_bytes()
+        py.write_bytes(original.replace(b'"sdk_min": "1.0.0"',b'"sdk_min": "2.0.0"',1))
+        verify("audit",expected="Incompatible SDK")
+        py.write_bytes(original)
     path=work/f"src/weapons/{key}_sample.lua"
     path.write_bytes(path.read_bytes().replace(f"wp_type={int(key[2:])}".encode(),b"wp_type=10"))
     run("check",key,rejected="plugin missing")

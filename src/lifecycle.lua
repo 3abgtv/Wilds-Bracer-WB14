@@ -32,6 +32,7 @@ return function(mod)
         run("sync_player",mod.sync_player)
         run("pause",mod.boost.observe_pause)
         run("input",mod.input.update)
+        if mod.diag.enabled then run("diagnostics",mod.diag.sample,now) end
         -- Disabled modules still need the falling edge of the global switch.
         if mod.weapon_host then run("host.sync",mod.weapon_host.sync_all) end
         run("dodge_delay.step",mod.dodge_delay.step,now)
@@ -55,6 +56,7 @@ return function(mod)
 
     function mod.render()
         if not mod.alive then return end
+        if mod.diag.enabled then pcall(mod.diag.overlay) end
         if mod.hud and mod.hud.draw_fallback then
             mod.hud.draw_fallback()
         end

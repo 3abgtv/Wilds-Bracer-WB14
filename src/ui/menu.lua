@@ -166,6 +166,7 @@ return function(mod)
 
             local b=mod.boost.current() or {phase="unavailable"}
             imgui.text(string.format("%s: %.0f / 300 | %s: %.1fs (%s)",t.boost_reserve,b.reserve or 0,t.boost_time,b.remaining or 0,b.phase))
+            mod.diag.draw_controls()
             if imgui.button(t.fill_stocks.."###WB14_ST_Fill") then
                 local p=mod.active_plugin
                 if p and p.fill_boost then

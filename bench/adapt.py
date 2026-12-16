@@ -2,7 +2,7 @@
 
 
 def create(root, here, key):
-    if (root/"bench/wb.py").exists():
+    if (root/"BENCH_ONLY.md").exists():
         raise SystemExit("Use a main-based checkout")
     path = root/"tools/port_ref_weapons.py"
     raw = path.read_bytes()

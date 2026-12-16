@@ -2,7 +2,7 @@
 
 这里是给贡献者的开发分支。想安装模组请到 [main 的安装说明](https://github.com/OranImp/Wilds-Bracer-WB14/tree/main) 或 [预发布列表](https://github.com/OranImp/Wilds-Bracer-WB14/releases)。
 
-**目标**　用仓库内的真实 L0 开发独立武器插件，提交可直接审查的 `main` PR。基线为 [v1.2.2-test · e9ca84f](https://github.com/OranImp/Wilds-Bracer-WB14/commit/e9ca84fc5d578e708deb8b2c690c622eb34e3d4f)。当前主线包含太刀 wp03、盾斧 wp09、操虫棍 wp10。新武器优先采用 wp10 的原生插件结构。
+**目标**　用仓库内的真实 L0 开发独立武器插件，提交可直接审查的 `main` PR。SDK 版本为 1.0.0，工具已同步进入 main，公开素材基线为 [v1.2.2-test · e9ca84f](https://github.com/OranImp/Wilds-Bracer-WB14/commit/e9ca84fc5d578e708deb8b2c690c622eb34e3d4f)。当前主线包含太刀 wp03、盾斧 wp09、操虫棍 wp10。新武器优先采用 wp10 的原生插件结构。
 
 | 入口 | 用途 |
 |---|---|
@@ -13,6 +13,10 @@
 | [PR 模板](bench/PR.md) | 提交证据、风险和验收项 |
 | [最小插件](bench/plugin.lua.in) · [测试](bench/case.lua.in) · [接入记录](bench/report.md.in) | `new` 自动生成，均可阅读修改 |
 | [L0 源码](src/core) · [增幅状态机](src/boost/state.lua) · [操虫棍实例](src/weapons/wp10_insect_glaive.lua) | 直接来自主线，避免维护第二份底座 |
+
+## 贡献者工具
+
+[从 main 开始](CONTRIBUTING.md) · [调试、SDK 和独立测试包](bench/DEVELOP.md) · [认领表](docs/registry/weapons.csv) · [资源编号](docs/registry/resources.csv) · [DEMO 摘要](docs/registry/moves.csv) · [线上回归](https://github.com/OranImp/Wilds-Bracer-WB14/actions/workflows/wb14.yml)
 
 ## 先跑一个例子
 
