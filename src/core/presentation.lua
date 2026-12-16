@@ -16,7 +16,11 @@ do
     }
     ls.stop=ls.seat;ls.moving_cut=ls.launch;ls.insert=ls.entry
     local views={wp03=ls}
-    function p.cb_main() return false end -- GUI025000 owns the gauge
+    function p.cb_main(visible,editing)
+        return mod.active_plugin~=nil and mod.active_plugin.id=="wp09"
+            and mod.hud.surface_ready() and mod.cfg.boost_hud~=false and (visible or editing)
+            and not mod.native_hud.reserves_main()
+    end
 
     -- Limit added distance independently of the native orbit. Only the
     -- crossing dash needs extra space. Keep the native camera near walls.
