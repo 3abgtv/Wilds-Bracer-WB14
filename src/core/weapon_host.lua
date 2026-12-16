@@ -9,6 +9,24 @@ return function(mod)
         boost_scale="hud_scale",boost_x="hud_x",boost_y="hud_y",boost_key="boost_key",
         driver_key="driver_key",boost_status="boost_status",boost_focus="boost_focus",
         boost_prolonger="boost_prolonger"}
+    -- Shared focus steering. The weapon supplies only a live windup session.
+    -- Leave native camera/aim alone on neutral input, UI, or loss of ownership.
+    function host.focus_turn(e,s,state,input)
+        local p=mod.active_plugin
+        if not p or p.engine~=e or not e.alive or not mod.cfg.enabled or not e.cfg.enabled
+            or not input or not s or not state or state.category~=2 or e.wb14_menu()
+            or mod.boost.paused or mod.boost.in_tent or e.boost.paused then return end
+        local h=state.hunter
+        if not h or not e.same(h,e.cache.hunter) or not e.same(h,s.hunter)
+            or not e.same(s.action,state.action_object) then return end
+        local x,z=e.focus_direction(input,e.boost.input_command)
+        if not x or not e.same(s.handling,h:call("get_WeaponHandling")) then return end
+        local ctx=h:call("get_HunterContext")
+        if not ctx or ctx:call("get_IsAim")~=true
+            or h:call("checkHunterContinueFlag(app.HunterDef.CONTINUE_FLAG)",84)==true then return end
+        h:call("turnDirection_MotionSequence(via.vec3, System.Single)",Vector3f.new(x,0,z),180.0)
+        return true
+    end
     local function fault(p,op,err)
         local msg=p.id.."."..op..": "..tostring(err)
         if p.last_error~=msg then
@@ -140,7 +158,7 @@ return function(mod)
         end
         function p.can_activate()
             local s=owned()
-            return not not (s and mod.cfg.enabled and not mod.boost.paused and not mod.boost.in_tent and not p.engine.boost.paused and s.phase=="inactive" and s.reserve>=((p.engine.DEV or {}).boost_cost or 100))
+            return not not (s and mod.cfg.enabled and not mod.boost.paused and not mod.boost.in_tent and not p.engine.boost.paused and mod.boost.policy.can_pay(s,true))
         end
         function p.set_boost(enable)
             local s=owned()
@@ -157,7 +175,7 @@ return function(mod)
         end
         function p.toggle_boost()
             local s=owned()
-            return not not (s and p.set_boost(s.phase=="inactive"))
+            return not not (s and p.set_boost(true))
         end
         function p.draw_menu()
             local e=p.engine

@@ -9,48 +9,14 @@ CHECKS = r"""
 local paused=false
 function pmObj:get_field(k) return k=="_IsCurrentFramePause" and paused end
 tick(30,.1)
-assert(mod.cfg.boost_status==false)
+assert(mod.cfg.boost_status==false and mod.cfg.dodge_delay_ms==35)
 local load=json.load_file
-json.load_file=function() return {boost_status=true} end
-mod.load_config();assert(not mod.cfg.boost_status)
-json.load_file=function() return {boost_status=true,demo_defaults_v1=true} end
-mod.load_config();assert(mod.cfg.boost_status)
+json.load_file=function() return {boost_status=true,dodge_delay_ms=60} end
+mod.load_config();assert(not mod.cfg.boost_status and mod.cfg.dodge_delay_ms==35)
+json.load_file=function() return {boost_status=true,demo_defaults_v1=true,dodge_delay_ms=43} end
+mod.load_config();assert(mod.cfg.boost_status and mod.cfg.dodge_delay_ms==43)
 json.load_file=load;mod.cfg.boost_status=false
 local p=mod.active_plugin
-if wpType==3 then
-    local e=p.engine
-    local a=e.double_sound
-    local old,tracking=e.radiance.owns,a.pursuit_tracking
-    local h={phase="followup",stage="follow_finish"}
-    local calls=0
-    local c={addr=110030,call=function(self,method,id)
-        assert(method=="trigger(System.UInt32)" and id==0x6be7466a)
-        calls=calls+1
-        return 91
-    end}
-    h.sound_container=c
-    local was_enabled,was_paused=mod.cfg.boost_audio,e.boost.paused
-    mod.cfg.boost_audio=true;e.boost.paused=false
-    a.pursuit_tracking=true
-    e.radiance.owns=function() return h end
-    a.pursuit(h);assert(calls==0)
-    h.follow_hit_at=1
-    a.pursuit(h);a.pursuit(h);assert(calls==1)
-    assert(a.observe(c,0x6be7466a))
-    h={phase="followup",stage="follow_finish",sound_container=c}
-    assert(not a.observe(c,0x6be7466a))
-    h.follow_hit_at=2;a.pursuit(h);assert(calls==1)
-    h={phase="followup",stage="follow_second",sound_container=c,follow_hit_at=3}
-    a.pursuit(h);assert(calls==1)
-    h.stage="follow_finish";mod.cfg.boost_audio=false
-    a.pursuit(h);assert(calls==1)
-    mod.cfg.boost_audio=true
-    c.call=function() error("missing container") end
-    a.pursuit(h);assert(not a.pursuit_emitting and not h.pursuit_seen)
-    mod.cfg.boost_audio=was_enabled;e.boost.paused=was_paused
-    e.radiance.owns=old;a.pursuit_tracking=tracking
-    print("PASS EX026 contact, native/late dedup, whiff, second cut, mute, failure")
-end
 local b=mod.boost
 local o=p.hosted and p.engine.boost or b
 local s=o.state
@@ -80,7 +46,65 @@ step(.1);assert(math.abs(s.reserve-72.1)<1e-5,s.reserve)
 s.reserve=200
 assert(b.policy.pay(s,1.2,"test") and s.duration==30)
 s.remaining=15
-assert(b.policy.refund(s)==50 and s.reserve==150)
+local serial=s.serial
+if p.hosted then
+    local ticket={boost_serial=serial}
+    assert(o.pay({},"sword") and s.serial==serial and s.remaining==15 and s.reserve==100)
+    assert(o.pay(ticket,"neutral") and o.pay(ticket,"neutral"))
+    assert(not o.pay({boost_serial=serial},"neutral"))
+else
+    assert(b.activate("gesture"))
+end
+assert(s.reserve==0 and s.serial==serial+1 and s.remaining==25)
+s.remaining=10
+assert(not b.activate("menu") and s.remaining==10 and s.reserve==0 and s.serial==serial+1)
+if wpType==3 then
+    s.reserve=200
+    local t={category=0,index=1,action="app.PlayerCommonAction.cIdle",drawn=false}
+    assert(p.engine.gesture.begin(nil,t) and s.reserve==100 and s.remaining==25 and not p.engine.gesture.session)
+end
+if wpType==9 then
+    local e=p.engine
+    local prev=e.cache.hunter
+    local h,w,a={},{},{}
+    local aim,locked,calls,axis=true,false,0,1
+    local oldVec=Vector3f
+    Vector3f={new=function(x,y,z) return {x=x,y=y,z=z} end}
+    function h:call(name,v)
+        if name=="get_WeaponHandling" then return w end
+        if name=="get_HunterContext" then return self end
+        if name=="get_IsAim" then return aim end
+        if name=="checkHunterContinueFlag(app.HunterDef.CONTINUE_FLAG)" then return locked end
+        assert(name=="turnDirection_MotionSequence(via.vec3, System.Single)" and v.x==.6 and v.z==.8)
+        calls=calls+1
+    end
+    e.cache.hunter=h
+    local oldState=o.current_state
+    o.current_state={category=2,index=59,hunter=h}
+    s.reserve=200
+    assert(o.begin_neutral(h,w) and s.reserve==100 and s.remaining==25 and not o.neutral)
+    o.current_state=oldState
+    local input={get_field=function()return false end,call=function()return {x=axis,y=0}end}
+    o.input_command={get_field=function()return {x=3,z=4}end}
+    local t={category=2,index=37,hunter=h,action_object=a,frame=1,bank=20,motion=527}
+    local session={action=a,hunter=h,handling=w,phase="holding"}
+    e.follow.session=session
+    assert(e.focus_sample(t,input))
+    axis=.01;assert(not e.focus_sample(t,input));axis=1
+    aim=false;assert(not e.focus_sample(t,input));aim=true
+    locked=true;assert(not e.focus_sample(t,input));locked=false
+    session.phase="released";assert(not e.focus_sample(t,input));e.follow.session=nil
+    t.index=11;e.sword.session=session
+    e.api.sword_charge_loop=2;a.get_field=function()return 2 end
+    assert(e.focus_sample(t,input));e.sword.session=nil
+    t.index=40;t.motion=519;session.index=40;session.held=.15;e.reload.session=session
+    assert(e.focus_sample(t,input))
+    t.frame=e.DEV.saed_reload_last_frame;assert(not e.focus_sample(t,input));e.reload.session=nil
+    t.bank=e.full_release.bank;t.frame=1;e.full_release.session=session
+    assert(e.focus_sample(t,input));t.frame=150;assert(not e.focus_sample(t,input))
+    assert(calls==4);e.full_release.session=nil
+    e.cache.hunter=prev;Vector3f=oldVec;o.input_command=nil
+end
 s.remaining=.01
 b.policy.advance(o,.1,15,true,false)
 assert(s.phase=="ending" and s.remaining==0 and not b.policy.pay(s,1))
@@ -95,7 +119,7 @@ if p.hosted then
 else
     assert(b.deactivate(true) and not b.deactivate(true))
 end
-assert(s.reserve==150 and s.phase=="inactive")
+assert(s.reserve==100 and s.phase=="inactive")
 s.reserve=267
 assert(b.policy.pay(s,1,"swap"))
 if wpType==10 then

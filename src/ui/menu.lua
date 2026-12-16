@@ -179,8 +179,6 @@ return function(mod)
                 local p=mod.active_plugin
                 if p and p.toggle_boost then
                     pcall(p.toggle_boost)
-                elseif mod.boost.is_active() then
-                    mod.boost.deactivate(true,"menu")
                 else
                     mod.boost.activate("menu",false)
                 end

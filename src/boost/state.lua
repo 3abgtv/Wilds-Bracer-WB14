@@ -17,7 +17,7 @@ return function(mod)
         },
     }
     mod.boost=b
-    mod.stats.boost={activations=0,deactivations=0,refunds=0,hits=0,wound_rewards=0,counter_rewards=0}
+    mod.stats.boost={activations=0,deactivations=0,hits=0,wound_rewards=0,counter_rewards=0}
     local st=mod.stats.boost
     local lastClock=nil
 
@@ -38,12 +38,14 @@ return function(mod)
         s.reserve=s.reserve+n
         return n
     end
-    function policy.refund(s)
-        if not s.duration or s.duration<=0 then return 0 end
-        return policy.credit(s,stock_cost()*math.min(1,s.remaining/s.duration),1)
+    -- Only an explicit activation may replace a live stock. Commit once,
+    -- with no intermediate stop, refund, or extension of the old timer.
+    function policy.can_pay(s,restart)
+        return (s.phase=="inactive" or (restart==true and s.phase=="active" and s.remaining>0))
+            and s.reserve+1e-6>=stock_cost()
     end
-    function policy.pay(s,rate,reason)
-        if s.phase~="inactive" or s.reserve+1e-6<stock_cost() then return false end
+    function policy.pay(s,rate,reason,restart)
+        if not policy.can_pay(s,restart) then return false end
         s.reserve=math.max(0,s.reserve-stock_cost())
         s.duration=base_dur()*(mod.valid(rate) and rate>=1 and rate<=4 and rate or 1)
         s.remaining=s.duration;s.phase="active";s.tail_unit=nil;s.tail_elapsed=0
@@ -106,7 +108,7 @@ return function(mod)
     function b.can_activate()
         local p=hosted()
         if p then return p.can_activate() end
-        return mod.cfg.enabled and not b.paused and not b.in_tent and b.state.phase=="inactive" and b.state.reserve>=stock_cost()
+        return mod.cfg.enabled and not b.paused and not b.in_tent and policy.can_pay(b.state,true)
     end
 
     function b.activate(reason,refreshIfActive)
@@ -114,17 +116,16 @@ return function(mod)
         if not mod.cfg.enabled then return false,"disabled" end
         if not b.can_activate() then return false,"unavailable" end
         local _,prolongRate=b.skill_rates(true)
-        if not policy.pay(b.state,prolongRate,reason or "activated") then return false end
+        if not policy.pay(b.state,prolongRate,reason or "activated",true) then return false end
         st.activations=st.activations+1
         local plugin=mod.active_plugin
         if plugin and plugin.on_boost_start then pcall(plugin.on_boost_start,mod) end
         return true
     end
 
-    function b.deactivate(refundProp,reason)
+    function b.deactivate(_,reason)
         local p=hosted();if p then return p.set_boost(false) end
         if b.state.phase=="inactive" then return false end
-        if refundProp and policy.refund(b.state)>0 then st.refunds=st.refunds+1 end
         policy.stop(b.state,reason or "ended")
         st.deactivations=st.deactivations+1
         local plugin=mod.active_plugin

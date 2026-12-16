@@ -8,6 +8,8 @@ return function(mod)
     local PLAY="trigger(soundlib.SoundTriggerInfo)"
 
     local BANKS={
+        pursuit={user="ls_boost/sound/ls_wb14_ex026.user",
+            bank="sound/wwise/ls_wb14_ex026.sbnk",id=0x7b9fec11},
         gauntlet={
             user="wb_boost/sound/wb14_gauntlet.user",
             bank="sound/wwise/wb14_gauntlet.sbnk",
@@ -21,6 +23,7 @@ return function(mod)
     }
 
     local CUES={
+        ex026={bank="pursuit",trigger=0x2f5abbac,event=0x09ce264a,ttl=20/60},
         on_arm={bank="gauntlet",trigger=0x83c38017,event=0x9beb3ebb,joint=0x28a88b85,ttl=2.2},
         off_arm={bank="gauntlet",trigger=0x3d1a2ecb,event=0xffecdbb4,joint=0x28a88b85,ttl=2.0},
         on_flash={bank="gauntlet",trigger=0x7d430135,event=0x19a77cd8,ttl=3.2},
@@ -164,6 +167,7 @@ return function(mod)
         ba.container=nil
         ba.template=nil
         ba.ready=false
+        ba.pursuit_owner=nil;ba.request.pursuit=nil;ba.pursuit_fault=nil
         ba.last_clip=nil;ba.last_serial=nil
         ba.last_active=false
         ba.seen_serials={}
@@ -251,6 +255,7 @@ return function(mod)
             if not ba.request[key] then drop_bank(key);return false end
             local ok,result=pcall(prepare_bank,ba.container,key,now)
             if not ok then
+                if key=="pursuit" then ba.pursuit_fault=true end
                 ba.stats.error=key..": "..tostring(result)
                 ba.request[key]=false;drop_bank(key)
                 if mod.fail then mod.fail("boost_audio."..key,result) end
@@ -259,9 +264,12 @@ return function(mod)
             return result==true
         end
         local g,h=load("gauntlet"),load("hud")
+        ba.request.pursuit=s.weapon_id=="wp03" and ba.request.gauntlet and ba.stop_method~=nil and not ba.pursuit_fault
+        local ls=load("pursuit")
+        ba.stats.pursuit=ls
         ba.stats.gauntlet=g;ba.stats.hud=h
-        ba.stats.banks=(g and 1 or 0)+(h and 1 or 0)
-        ba.ready=g or h;ba.stats.ready=ba.ready
+        ba.stats.banks=(g and 1 or 0)+(h and 1 or 0)+(ls and 1 or 0)
+        ba.ready=g or h or ls;ba.stats.ready=ba.ready
     end
 
     local function dispatch_cue(cueKey,cue,now)
@@ -295,6 +303,7 @@ return function(mod)
         if not snap.visible or snap.paused then return false end
         local ok,res=pcall(dispatch_cue,(opts and opts.channel) or cueName,cue,os.clock())
         if not ok or not res then
+            if cue.bank=="pursuit" then ba.pursuit_fault=true end
             ba.stats.error=cue.bank..": "..tostring(res)
             ba.request[cue.bank]=false;drop_bank(cue.bank)
             return false
@@ -323,6 +332,26 @@ return function(mod)
         return ok
     end
 
+    -- Beta EX026 uses a loop track. Never let it outlive the contact,
+    -- restart from a stale hit after loading, or touch an ordinary attack.
+    function ba.pursuit_step(now,session)
+        local e=ba.active.ex026
+        local valid=session and session.phase=="followup" and session.follow_hit_at
+            and (session.stage=="follow_finish" or session.stage=="follow_second")
+            and not session.second_hitted
+        if e and (not valid or session~=ba.pursuit_owner or now>=e.expires) then
+            stop_cue_channel("ex026")
+        end
+        if not ba.active.ex026 then ba.pursuit_owner=nil end
+        if not valid or session.wb14_ex026 then return end
+        session.wb14_ex026=true
+        if not ba.is_ready("pursuit") then return end
+        if ba.trigger("ex026") then
+            ba.pursuit_owner=session
+            ba.stats.ex026=(ba.stats.ex026 or 0)+1
+        end
+    end
+
     function ba.sync(now,snap)
         if not wanted() then
             if ba.candidate or ba.owner then ba.release() end
@@ -340,12 +369,18 @@ return function(mod)
                 ba.candidate=s.go;ba.hunter=s.hunter;ba.since=now;ba.frames=0
             end
             if s.paused then
+                stop_cue_channel("ex026");ba.pursuit_owner=nil
                 ba.since=now;ba.frames=0
                 return
             end
             ba.frames=ba.frames+1
             if ba.frames<30 or now-ba.since<2 then return end
             prepare(now,s)
+            local eng=s.weapon_id=="wp03" and mod.active_plugin.engine
+            local r=eng and eng.radiance
+            local session=r and r.logic and r.logic.session
+            if session and session.hunter and not mod.same(session.hunter,s.hunter) then session=nil end
+            ba.pursuit_step(now,session)
 
             -- Dispatch on the main update, never from native damage/enter hooks.
             local clip=mod.motion_player and mod.motion_player.active

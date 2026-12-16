@@ -31,6 +31,23 @@ for mode in ('cold9','cold3'):
  local ls=mod.weapons[3].engine
  if wpType==3 then
     assert(mod.action_guide==nil)
+    local ba=mod.boost_audio
+    assert(ba.is_ready("pursuit"))
+    local s={phase="followup",stage="follow_finish",hunter=hunterObj}
+    local prev=ls.radiance.logic.session
+    ls.radiance.logic.session=s
+    ba.sync(now,snap);assert(not ba.active.ex026)
+    s.follow_hit_at=1;s.stage="follow_second"
+    ba.sync(now,snap);ba.sync(now+.01,snap)
+    assert(ba.stats.ex026==1 and ba.active.ex026 and soundMock.plays[#soundMock.plays].event==0x09ce264a)
+    local id=ba.active.ex026.id
+    ba.sync(now+.35,snap)
+    assert(not ba.active.ex026 and not soundMock.activeReqs[id] and ba.stats.ex026==1)
+    ls.radiance.logic.session={phase="followup",stage="follow_finish",follow_hit_at=2,hunter=hunterObj}
+    ba.sync(now+.4,snap);assert(ba.stats.ex026==2)
+    ls.radiance.logic.session=prev
+    ba.sync(now+.42,snap);assert(not ba.active.ex026)
+    print("PASS EX026 bank, whiff, contact, dedup, hard stop, interrupt")
     local ag=mod.input
     assert(ag.flash_press({primary=true},{}) and ag.flash_press({spirit=true},{}))
     assert(not ag.flash_press({primary=true},{primary=true}))

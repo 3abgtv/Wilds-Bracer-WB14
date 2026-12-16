@@ -158,68 +158,11 @@ end
               "if not s or s.from_charge or s.ignition_sound_claimed then return end")
         patch("w.award(s,'follow_first',false);mod.jet.emit('radiance_followup_hit')",
               "w.award(s,'follow_first',false) -- keep the dedicated contact sparks, no second ignition")
-        # Restore native material-dependent contact on the private attack copy.
-        # EX026/028 both have no fixed hit-effect connection override.
-        patch("        if ctx.musou or ctx.radiance then", """        if ctx.radiance and not ctx.musou and mod.wb14.cfg.boost_audio then
-            local kind=mod.radiance.hit_window(mod.radiance.owns())
-            if kind=='follow_first' or kind=='follow_second' then
-                pcall(copy.set_field,copy,'_HitEffectOverwriteConnectID',-1)
-            end
-        end
-        if ctx.musou or ctx.radiance then""")
-        # EX026 has the registered weapon track 6be7466a on b79d5184.
-        # Its player voice and brake/loop tracks are not contact sounds.
+        # EX026's separate sound layer is scheduled by L0 after hit confirmation.
         patch("if f>=P.follow_hit_on and not s.burst then s.burst=true;mod.jet.emit('radiance_followup')end",
-              """if s.follow_hit_at and not s.burst then
-                    s.burst=true
-                    if mod.double_sound then mod.double_sound.pursuit(s) end
-                    mod.jet.emit('radiance_followup')
-                end""")
+              "if s.follow_hit_at and not s.burst then s.burst=true;mod.jet.emit('radiance_followup')end")
         patch("if f>=P.second_hit_on and not s.burst then s.burst=true;mod.jet.emit('radiance_followup_second')end",
               "if s.second_hitted and not s.burst then s.burst=true;mod.jet.emit('radiance_followup_second')end")
-        patch("    local wanted={[cues[1]]=true,", """    local pursuit_id=0x6be7466a
-    local pursuit={native=0,recovered=0,duplicates=0,failed=0}
-    mod.stats.pursuit_audio=pursuit
-    local wanted={[pursuit_id]=true,[cues[1]]=true,""")
-        patch("        if id==iai_arc then", """        if id==pursuit_id then
-            if not audio.pursuit_tracking or audio.pursuit_emitting or not mod.wb14.cfg.boost_audio then return false end
-            local s=mod.radiance and mod.radiance.owns()
-            if not s or s.stage~='follow_finish' or s.phase~='followup'
-                or not mod.same(container,audio.container(s)) then return false end
-            if s.pursuit_seen then pursuit.duplicates=pursuit.duplicates+1;return true end
-            s.pursuit_seen=true;pursuit.native=pursuit.native+1
-            return false
-        end
-        if id==iai_arc then""")
-        patch("    local function missing(s,id,st,frame)", """    -- Only repair a missed EX026 weapon layer after confirmed local contact.
-    -- Retail still selects material / weak-point sounds for both contacts.
-    function audio.pursuit(s)
-        if not s or not s.follow_hit_at or s.pursuit_seen or s.pursuit_attempted
-            or s.stage~='follow_finish' or s.phase~='followup' or audio.disabled
-            or not audio.pursuit_tracking or not mod.alive or not mod.cfg.enabled
-            or not mod.wb14.cfg.boost_audio or mod.boost.paused then return end
-        s.pursuit_attempted=true
-        local ok,id=pcall(function()
-            if mod.radiance.owns()~=s then return false end
-            local c=audio.container(s)
-            if not c then return false end
-            audio.pursuit_emitting=true
-            return c:call(TRIGGER,pursuit_id)
-        end)
-        audio.pursuit_emitting=nil
-        if not ok or id==false or id==nil or id==-1 or id==0xffffffff then
-            pursuit.failed=pursuit.failed+1
-        else
-            s.pursuit_seen=true;pursuit.recovered=pursuit.recovered+1
-        end
-    end
-    local function missing(s,id,st,frame)""")
-        patch("            if not ok then audio.disabled=true;mod.fail('double sheathe sound tracking',skip);return end",
-              """            if not ok and id==pursuit_id then audio.pursuit_tracking=false;return end
-            if not ok then audio.disabled=true;mod.fail('double sheathe sound tracking',skip);return end""")
-        patch("        sdk.hook(mod.bind_method('soundlib.SoundContainer',TRACK_TRIGGER),function(args)",
-              """        audio.pursuit_tracking=true
-        sdk.hook(mod.bind_method('soundlib.SoundContainer',TRACK_TRIGGER),function(args)""")
         patch("layers[i]={params=jet.params[i],color=color,base_alpha=alpha,custom=i==2}",
               """if i==2 or (kind~='radiance_followup' and kind~='radiance_followup_second') then
                 layers[#layers+1]={params=jet.params[i],color=color,base_alpha=alpha,custom=i==2}
@@ -395,19 +338,22 @@ end
     patch('    function boost.pay(ticket,route)', '    function boost.pay(ticket,route)\n        if '+inactive+' then return false end')
     patch('    function boost.advance(seconds,unit,finite)',
           '    function boost.advance(seconds,unit,finite)\n        if mod.wb14.active_plugin~=mod.wb14.weapons['+str(3 if ls else 9)+'] or mod.wb14.boost.paused then return end')
-    span('        local fraction=math.max(0,math.min(1,s.remaining/boost.duration()))',
-         '        ticket.boost_cancelled=', '        local returned=mod.wb14.boost.policy.refund(s)\n')
-    span('        if not cfg.enabled or not boost.available()then boost.notice_empty();return false end',
+    span("        -- Return the unused fraction" if ls else "        -- Convert unused time",
+         "        boost.stop(", "        ticket.boost_cancelled=s.serial\n", "    function boost.deactivate(ticket)")
+    src="".join(line for line in src.splitlines(True) if not line.strip().startswith(("stats.boost.refunded=", "stats.boost.last_cancellation=")))
+    patch("local cancelling=boost.can_start()", "local cancelling=false")
+    span('        if(route=="neutral"or route=="guard"',
          '        ticket.boost_paid=s.serial;', """        local s=boost.state
         if not cfg.enabled or boost.paused or mod.wb14.boost.paused or mod.wb14.boost.in_tent then return false end
         if ticket.boost_serial and ticket.boost_serial~=s.serial then return false end
-        if s.phase~="inactive" then
+        local manual=route=="neutral" or route=="guard" or route=="clash" or route=="action" or route=="discharge"
+        if s.phase~="inactive" and not manual then
             if not boost.can_start() then return false end
             ticket.boost_paid=s.serial;ticket.boost_reused=s.serial
             return true
         end
         if not boost.available()then boost.notice_empty();return false end
-        if not mod.wb14.boost.policy.pay(s,mod.skills.rate("prolonger",mod.cache.hunter,true),"activation") then return false end
+        if not mod.wb14.boost.policy.pay(s,mod.skills.rate("prolonger",mod.cache.hunter,true),"activation",manual) then return false end
         s.route=route
 ""","    function boost.pay(ticket,route)")
     src=src.replace("        if again then stats.boost.reactivations=stats.boost.reactivations+1 end\n", "")
@@ -421,10 +367,92 @@ end
         boost.session=session;boost.quest=quest;boost.initialized=true""")
     if ls:
         patch("'boost_status','boost_stun','boost_wounds','boost_parts','boost_exhaust',", "'boost_status',")
-        patch("fraction=fraction,duration=boost.duration()", "fraction=returned/DEV.boost_cost,duration=boost.duration()")
+        patch("cancelling=boost.can_start(),boost_serial=", "cancelling=false,boost_serial=")
+        patch("if boost.state.phase~='inactive'or not g.combat_source(s)", "if boost.state.phase=='ending'or not g.combat_source(s)")
+        patch("b.state.phase=='inactive' and g.combat_source(s)", "b.state.phase~='ending' and g.combat_source(s)")
+        patch("        if not g.neutral(s)then\n            -- Emit the standard ignition",
+              """        if boost.can_start() then
+            if intent and not mod.same(intent.from,s.object) then return false end
+            return boost.pay({boost_serial=boost.state.serial,stowed=s.category==0},"neutral")
+        end
+        if not g.neutral(s)then
+            -- Emit the standard ignition""")
+        patch("增幅发动、主动解除与资源回复","增幅发动、重开与资源回复")
+        patch("Boost activation, cancellation and recovery","Boost activation, restart and recovery")
+        patch("再次按下会停步解除。","再次按下消耗下一格。")
+        patch("主动解除必须回到自由态重新按键。","长按不会连续重开。")
+        patch("Press Boost again to stop and deactivate it.","Press Boost again to spend another stock.")
+        patch("if sheathe and b.state.phase~='inactive' then return 'sheathe_cancel' end","")
+        patch("if b.state.phase=='inactive' and not b.available() then return 'charges' end","if not b.available() then return 'charges' end")
+        patch("主动关闭按本轮剩余时间比例返还一格储备，返还不叠加技能集中。","再次发动消耗一格，舍弃剩余时间。储备不足时保留当前增幅。")
+        patch("Cancelling returns the unused fraction of one charge; Focus does not scale refunds.", "Restart spends another stock and discards remaining time. Insufficient reserve leaves Boost unchanged.")
         patch('boost_stun_rate=1.2,boost_wound_rate=1.2,boost_parts_rate=1.2','boost_stun_rate=1,boost_wound_rate=1,boost_parts_rate=1')
         patch('boost_exhaust_points=4,','boost_exhaust_points=0,')
     else:
+        patch("do boost.current_state=state end","state.action_object=action;boost.current_state=state")
+        patch("reload.session=nil -- One opportunity", """if reload.last and mod.same(reload.last.action,s.action) then
+            reload.last.turn={hunter=s.hunter,action=s.action,handling=s.handling,index=s.index}
+        end
+        reload.session=nil -- One opportunity""")
+        patch("    function step.sample(state,input)", """    mod.focus_direction=step.direction
+    function mod.focus_session(t)
+        if not t or t.category~=2 then return end
+        if t.index==37 then
+            local s=mod.follow.session
+            if s and s.phase=="holding" and (s.requests or 0)==0 then return s end
+            return
+        elseif t.index==11 then
+            local s=mod.sword.session
+            if s and not s.committed and mod.same(s.action,t.action_object) and mod.boost.can_start() then
+                local phase=s.action:get_field("_Phase")
+                if phase==mod.api.sword_charge_loop or phase==mod.api.sword_charge_start then return s end
+            end
+            return
+        end
+        local fr=mod.full_release
+        local s=fr.session
+        local prep=t.bank==20 and (t.motion==624 or t.motion==625 or t.motion==519)
+        if s and s.index==t.index then
+            if prep and not s.attack_started then return s end
+            if t.bank==fr.bank and fr.is_attack(t.motion)
+                and fr.attack_frame(t.motion,t.frame)<fr.timing.reload_end then return s end
+            return
+        end
+        local r=mod.reload
+        s=r.session or (r.last and r.last.turn)
+        if not s or s.index~=t.index or (s.held and s.held<=0) then return end
+        if t.bank==20 and ((t.motion==624 or t.motion==625)
+            or ((t.motion==519 or t.motion==521) and t.frame<mod.DEV.saed_reload_last_frame)) then return s end
+        if r.last then r.last.turn=nil end
+    end
+    function mod.focus_sample(state,input)
+        local s=mod.focus_session(state)
+        if s then return mod.wb14.weapon_host.focus_turn(mod,s,state,input) end
+    end
+    function step.sample(state,input)""")
+        patch("        if not mod.ed2_step.disabled then", """        if shared_input and not mod.focus_error then
+            local ok,err=pcall(mod.focus_sample,boost.current_state,shared_input)
+            if not ok then mod.focus_error=true;mod.fail("CB focus steering",err) end
+        end
+        if not mod.ed2_step.disabled then""")
+        patch("        if not stats.techniques.ready or not mod.full_release.neutral_ready or boost.neutral or sword.spin", """        if boost.can_start() then
+            if boost.neutral or not mod.same(h,mod.cache.hunter) or not mod.same(w,h:call("get_WeaponHandling")) then return false end
+            return boost.pay({boost_serial=boost.state.serial,stowed=boost.current_state.category==0},"neutral")
+        end
+        if not stats.techniques.ready or not mod.full_release.neutral_ready or boost.neutral or sword.spin""")
+        gate='or boost.state.phase~="inactive"or boost.neutral or sword.spin'
+        assert src.count(gate)==4
+        src=src.replace(gate,'or boost.state.phase=="ending"or boost.neutral or sword.spin')
+        patch("local cancel_attempt=boost.can_start()and neutral_eligible and not held","local cancel_attempt=false")
+        patch("not fresh_driver)then boost.begin_discharge", 'not fresh_driver and boost.state.phase=="inactive")then boost.begin_discharge')
+        patch("开关增幅。","开启增幅或消耗下一管。")
+        patch("手动解除时停步。","")
+        patch("主动关闭按剩余时间比例返还储备。","重开舍弃剩余时间，储备不足时保留当前增幅。")
+        patch("手柄原地开关","手柄原地发动")
+        patch("to toggle Boost","to activate or restart Boost")
+        patch("Manual cancellation stops movement.","")
+        patch("Manual cancellation refunds reserve in proportion to time left.","Restart spends another stock and discards remaining time.")
+        patch("click both sticks to toggle","click both sticks to activate or restart")
         src=src.replace("Boost's 1.10 is already applied.", "no global attack bonus.")
         patch('"boost_status","boost_stun","boost_wounds","boost_parts",\n                    "boost_exhaust","boost_prolonger"', '"boost_status","boost_prolonger"')
         patch("增幅伤害：超解＋10%，其它攻击＋5%。","增幅与超解均无通用增伤。")
@@ -461,6 +489,9 @@ def port_long_sword(z: zipfile.ZipFile) -> dict:
     hud_dir = ASSETS_DIR / "hud" / "WB14_HUD"
     wp03_dir = ASSETS_DIR / "wp03"
     clean_dir_files(hud_dir)
+    if __package__: from .pursuit_bank import export_bank
+    else: from pursuit_bank import export_bank
+    ex026 = export_bank()
     clean_dir_files(wp03_dir)
 
     hud_count = 0
@@ -491,6 +522,11 @@ def port_long_sword(z: zipfile.ZipFile) -> dict:
             wp03_count += 1
 
     assert hud_count == 652, f"Expected 652 LS HUD sprites, got {hud_count}"
+    for rel, data in ex026.items():
+        target=wp03_dir / rel
+        target.parent.mkdir(parents=True,exist_ok=True)
+        target.write_bytes(data)
+        wp03_count+=1
     assert ls_lua_raw is not None, "Missing mhwilds_long_sword_boost.lua in LS zip"
 
     # Normalize CRLF to LF for deterministic matching and output

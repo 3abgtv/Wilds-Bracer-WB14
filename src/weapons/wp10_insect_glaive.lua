@@ -455,16 +455,17 @@ return function(mod)
         -- Handle buffered Boost / Driver inputs
         local cmd=mod.input.peek()
         if cmd=="boost" then
-            if TORNADO_CLASSES[short] or DESC_SLASH_CLASSES[short] then
+            if mod.boost.is_active() then
+                mod.input.consume("boost")
+                mod.boost.activate("restart")
+            elseif TORNADO_CLASSES[short] or DESC_SLASH_CLASSES[short] then
                 if mod.boost.can_activate() then
                     mod.input.consume("boost")
                     mod.boost.activate("mid_combo_seamless",false)
                 end
             elseif short=="cIdle" or short=="cMove" or not mod.is_weapon_drawn() then
                 mod.input.consume("boost")
-                if mod.boost.is_active() then
-                    mod.boost.deactivate(true,"manual_toggle")
-                elseif mod.boost.can_activate() then
+                if mod.boost.can_activate() then
                     p.trigger_gesture(false)
                 end
             end

@@ -28,7 +28,7 @@ return function(mod)
         ui_show_hint=true,
         ui_tab=1,
         dodge_delay_scope=1,
-        dodge_delay_ms=60,
+        dodge_delay_ms=35,dodge_window_v2=true,
         enable_driver_chord=true,
         enable_driver_hotkey=true,
         pad_boost_preset=1,
@@ -103,6 +103,10 @@ return function(mod)
         end
 
         local migrated=false
+        if saved and not saved.dodge_window_v2 then
+            if saved.dodge_delay_ms==60 then mod.cfg.dodge_delay_ms=defaults.dodge_delay_ms end
+            mod.cfg.dodge_window_v2=true;migrated=true
+        end
         -- Legacy installs wrote true even when the user never opted in.
         if saved and saved.demo_defaults_v1~=true then
             mod.cfg.boost_status=false

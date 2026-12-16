@@ -24,7 +24,7 @@ CB_HUD_DIR = ASSETS_DIR / "hud_cb" / "WB14_HUD_CB"
 FONTS_DIR = ASSETS_DIR / "fonts"
 NATIVE_SHARED_DIR = ASSETS_DIR / "native_shared"
 
-VERSION = "1.2.0"
+VERSION = "1.2.2"
 
 CORE_MODULES = [
     "core/native.lua",
@@ -115,7 +115,7 @@ def assemble_lua(weapon_keys: list[str], script_tag: str, global_key: str) -> st
         "    cfg={enabled=true,language='zh',boost_hud=true,native_hud=true,gauntlet_model=true,boost_audio=true,hud_scale=0.85,hud_x=0.5,hud_y=0.875,hud_layout_v1=true,hud_layout_v2=true,",
         "        input_buffer=0.35,boost_key=0x47,driver_key=0x5A,reset_key=0x08,",
         "        ui_toggle_key=0x78,ui_key_auto=true,ui_key_v2=true,ui_show_hint=true,ui_tab=1,",
-        "        dodge_delay_scope=1,dodge_delay_ms=60,",
+        "        dodge_delay_scope=1,dodge_delay_ms=35,",
         "        enable_driver_chord=true,enable_driver_hotkey=true,",
         "        pad_boost_preset=1,pad_driver_preset=1,weapon_keys={},",
         "        boost_status=false,boost_focus=true,boost_prolonger=true},",
@@ -208,6 +208,8 @@ def build_package(weapon_keys: list[str], zip_name: str, script_path: str, mod_n
     dest = DIST_DIR / zip_name
     # Validate the hosted weapon banks independently of the optional L0 audio switches.
     required_banks = {
+        "natives/stm/sound/wwise/ls_wb14_ex026.sbnk.1.x64": "bba216389f485ee7dabc1ccfdbfed3581ea31ed2c783a28ab5162e608212dd33",
+        "natives/stm/ls_boost/sound/ls_wb14_ex026.user.3": "8519983779cc20263ad473e7a384d11eb41094072b4d994e7e0f4422b0566f10",
         "natives/stm/sound/wwise/ls_gauntlet_v1.sbnk.1.x64": "7292de30e8ba3cc9322cb7718b1281c401c85d8ed89d840528b2fefed5a35165",
         "natives/stm/sound/wwise/ls_iai_layers_v4.sbnk.1.x64": "5802afec5b575ca9dd8b03b88b4a5eb23ce9e1d907ce1cbddcd7bbe149120aa4",
         "natives/stm/sound/wwise/cb_gauntlet_dev02.sbnk.1.x64": "2bcf6b1b43f5139e4a7595fe9d65162fae2b503735ba5b144a695ee2a9016994",

@@ -616,7 +616,7 @@ sdk={
     end,
     create_userdata=function(utype, path)
         if not nativeMockEnabled then return nil end
-        local bankPath=path:find("hud") and "sound/wwise/wb14_hud_gui025000.sbnk" or "sound/wwise/wb14_gauntlet.sbnk"
+        local bankPath=path:find("ex026") and "sound/wwise/ls_wb14_ex026.sbnk" or path:find("hud") and "sound/wwise/wb14_hud_gui025000.sbnk" or "sound/wwise/wb14_gauntlet.sbnk"
         return {
             _bankPath=bankPath,
             add_ref=function(u) return u end,
@@ -932,6 +932,21 @@ tick(1, 0.016)
 assert(mod.boost.is_active() and curBankId==9600 and curMotId==0, "Gamepad L3+R3 failed to trigger Neutral Boost")
 
 curBankId=20; curMotId=0; curActionShort="cIdle"; motionFrame=0
+do
+    tick(2,.016)
+    local s=mod.boost.state
+    s.remaining=4
+    local before,serial=s.reserve,s.serial
+    padState[28]=true;padState[12]=true
+    tick(8,.016)
+    assert(s.reserve==before-100 and s.serial==serial+1 and s.remaining>24 and curBankId==20,"Held restart must spend once without a new gesture")
+    padState[28]=false;padState[12]=false;tick(1,.016)
+    s.reserve=99;s.remaining=4
+    padState[28]=true;padState[12]=true;tick(2,.016)
+    assert(s.serial==serial+1 and s.reserve==99 and s.remaining<=4 and s.remaining>3)
+    padState[28]=false;padState[12]=false;tick(1,.016)
+    s.reserve=before
+end
 padState[10]=true; padState[0]=true; padState[1]=true -- RB + Y + B
 tick(1, 0.016)
 padState[10]=false; padState[0]=false; padState[1]=false
@@ -1154,7 +1169,7 @@ weaponDrawn=true; wpType=10; mod.dodge_delay.clear(); tick(1, 0.016)
 keyState[0x20]=true; tick(1, 0.016)
 assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="delaying", "Expected Space delay window to start")
 assert(evalCmd(103, true)==false and mod.stats.dodge_delay.blocked_early_dodge>=1, "Expected early DODGE suppressed during delay")
-padState[2]=true; tick(1, 0.030) -- 30ms later press ATTACK_SP (< 60ms)
+padState[2]=true; tick(1, 0.030) -- 30ms later press ATTACK_SP (< 35ms)
 assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="chord" and mod.dodge_delay.state.partner=="special", "Expected upgrade to special chord")
 assert(evalCmd(103, true)==false and evalCmd(110, false)==true and evalCmd(111, false)==true, "Expected DODGE_ATTACK_03 & ATTACK_SP_02 forced true")
 assert(mod.stats.dodge_delay.chord_upgraded>=1)
@@ -1165,15 +1180,30 @@ keyState[0x20]=false; padState[2]=false; tick(1, 0.016)
 
 -- 29. Quick Space Tap -> Delay Expires -> Fallback Dodge executes even after release
 keyState[0x20]=true; tick(1, 0.016); keyState[0x20]=false
-tick(1, 0.016) -- 16ms elapsed (< 60ms)
-assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="delaying" and evalCmd(103, true)==false, "Should still delay before 60ms")
-tick(1, 0.045) -- 61ms elapsed (>= 60ms)
-assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="fallback_dodge", "Expected fallback_dodge after 60ms")
+tick(1, 0.016) -- 16ms elapsed (< 35ms)
+assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="delaying" and evalCmd(103, true)==false, "Should still delay before 35ms")
+tick(1, 0.020) -- 36ms elapsed (>= 35ms)
+assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="fallback_dodge", "Expected fallback_dodge after 35ms")
 assert(evalCmd(103, false)==true and mod.stats.dodge_delay.fallback_dodges>=1, "Expected fallback DODGE command true")
+assert(evalCmd(103,false)==false,"same tap must not inject a second dodge")
+keyState[0x20]=true;tick(1,.016)
+assert(not mod.dodge_delay.state and not evalCmd(103,false),"rapid repeat started another windup")
+keyState[0x20]=false;tick(1,.016)
 enterHook.pre({[2]=hunterObj, [3]={_Category=2, _Index=1}})
 enterHook.post(nil)
 assert(mod.dodge_delay.state==nil and evalCmd(103, false)==false, "Fallback dodge did not clear cleanly on enter")
 
+-- A native dodge during the wait consumes that press without a late replay.
+mod.dodge_delay.clear()
+keyState[0x20]=true;tick(1,.016)
+assert(mod.dodge_delay.state and mod.dodge_delay.state.mode=="delaying")
+mod.input.on_action_enter(1,19)
+keyState[0x20]=false;tick(1,.045)
+assert(not mod.dodge_delay.state and not evalCmd(103,false))
+keyState[0x20]=true;tick(1,.016)
+assert(not mod.dodge_delay.state and evalCmd(103,true))
+keyState[0x20]=false;tick(1,.016)
+mod.dodge_delay.clear()
 -- 30. ATTACK_SP already held before Space -> zero delay
 padState[2]=true; tick(1, 0.016)
 keyState[0x20]=true; tick(1, 0.016)
@@ -1427,7 +1457,10 @@ assert(mod.active_plugin.fill_boost and mod.active_plugin.fill_boost()==true)
 assert(mod.active_plugin.engine.boost.state.reserve==300 and mod.boost.hosted_view.reserve==300, "Hosted fill_boost did not refill engine reserve to 300")
 assert(mod.active_plugin.toggle_boost and mod.active_plugin.toggle_boost()==true)
 assert(mod.active_plugin.engine.boost.state.phase=="active", "Hosted toggle_boost did not activate engine")
-assert(mod.active_plugin.toggle_boost()==true and mod.active_plugin.engine.boost.state.phase=="inactive", "Hosted toggle_boost did not deactivate engine")
+assert(mod.active_plugin.toggle_boost() and mod.active_plugin.engine.boost.state.reserve==100)
+assert(mod.active_plugin.toggle_boost() and mod.active_plugin.engine.boost.state.reserve==0)
+assert(not mod.active_plugin.toggle_boost() and mod.active_plugin.engine.boost.state.phase=="active", "Empty reserve must preserve current Boost")
+assert(mod.active_plugin.set_boost(false))
 local p=mod.active_plugin
 local e=p.engine
 local b=e.boost
