@@ -45,7 +45,6 @@ return function(mod)
         if mod.boost_audio and mod.boost_audio.sync then run("boost_audio.sync",mod.boost_audio.sync,now,snap) end
         if mod.gauntlet_model and mod.gauntlet_model.sync then run("gauntlet_model.sync",mod.gauntlet_model.sync,now,snap) end
         if mod.native_hud and mod.native_hud.sync then run("native_hud.sync",mod.native_hud.sync,now,snap) end
-        if mod.hud and mod.hud.step_snapshot then run("hud.snapshot",mod.hud.step_snapshot) end
         local dtMs=(os.clock()-t0)*1000
         local pf=mod.stats.perf or {ticks=0,max_ms=0,last_ms=0}
         pf.ticks=(pf.ticks or 0)+1;pf.last_ms=dtMs
@@ -57,9 +56,7 @@ return function(mod)
     function mod.render()
         if not mod.alive then return end
         if mod.diag.enabled then pcall(mod.diag.overlay) end
-        if mod.hud and mod.hud.draw_fallback then
-            mod.hud.draw_fallback()
-        end
+        mod.hud.poll()
         if mod.draw_standalone_ui then
             pcall(mod.draw_standalone_ui)
         end

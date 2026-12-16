@@ -24,7 +24,7 @@ CB_HUD_DIR = ASSETS_DIR / "hud_cb" / "WB14_HUD_CB"
 FONTS_DIR = ASSETS_DIR / "fonts"
 NATIVE_SHARED_DIR = ASSETS_DIR / "native_shared"
 
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 SDK_VERSION = "1.0.0"
 
 
@@ -84,7 +84,6 @@ WEAPON_REGISTRY = {
         "engine_src": ENGINES_DIR / "wp09_engine.lua",
         "engine_dest": "reframework/autorun/wb14/wp09_engine.lua",
         "asset_dir": ASSETS_DIR / "wp09",
-        "extra_dirs": [(CB_HUD_DIR, "reframework/images/WB14_HUD_CB")],
         "standalone_zip": "WB14-Wp09-ChargeBlade-Fluffy.zip",
         "standalone_script": "reframework/autorun/wb14_wp09_charge_blade.lua",
         "mod_name": "WB14 Charge Blade Boost (Wp09)",
@@ -107,15 +106,48 @@ def sha256(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
-def collect_hud_files() -> dict[str, bytes]:
-    assert HUD_DIR.is_dir(), f"Missing shared HUD sprites directory: {HUD_DIR}"
-    out = {}
-    for p in sorted(HUD_DIR.rglob("*.png")):
-        if p.is_file():
-            rel = p.relative_to(HUD_DIR).as_posix()
-            out[f"reframework/images/WB14_HUD/{rel}"] = p.read_bytes()
-    assert len(out) == 652, f"Expected 652 shared HUD PNGs, got {len(out)}"
-    return out
+def native_only_engine(data: bytes) -> bytes:
+    """Drop old D2D and primitive gauges before any engine is shipped or executed."""
+    src = data.decode("utf8").replace("\r\n","\n")
+    if "-- WB14_GUI025000_ONLY" in src:
+        return src.encode()
+    start = src.index("-- MODULE ui/hud_art")
+    end = src.index("-- MODULE ",src.index("-- MODULE ui/hud\n",start)+10)
+    if "-- MODULE ui/phial_preview" in src[:start]:
+        a = src.index("-- MODULE ui/phial_preview")
+        b = src.index("-- MODULE ",a+10)
+        src = src[:a]+src[b:]
+        start -= b-a
+        end -= b-a
+    src = src[:start]+"""-- WB14_GUI025000_ONLY
+do
+    local hud,boost=mod.hud,mod.boost
+    mod.stats.hud.renderer="GUI025000"
+    mod.stats.hud.images_loaded=0;mod.stats.hud.draw_calls=0
+    function boost.draw_hud() end
+    function boost.stop_hud_edit() boost.hud_edit=false end
+    function hud.editing() return false end
+    function hud.reset_position() mod.wb14.hud.reset_position() end
+end
+
+"""+src[end:]
+    # Drop controls for the removed renderer. L0 owns the HUD switch.
+    drag = "                imgui.text(t.drag_direct)"
+    if drag in src:
+        i = src.index(drag)
+        if "##CBDisplay" in src:
+            j = src.index("                imgui.text(t.hud_prompt_help)",i)
+            src = src[:i]+src[src.index("\n",j)+1:]
+            src = src.replace('                checkbox("boost_hud","boost_hud_display")\n','')
+            src = src.replace('            checkbox("boost_hud")\n','')
+            src = src.replace('                if not mod.hud.ready then imgui.text(t.hud_fallback)end\n','')
+        else:
+            src = src[:i]+src[src.index("            end)\n            section('guide'",i):]
+            src = src.replace("check('boost_hud');check('boost_flame')","check('boost_flame')")
+            src = src.replace("'combos','author','hud'","'combos','author'")
+    if "WB14_HUD/" in src or "WB14_HUD_CB/" in src:
+        raise ValueError("Unexpected legacy HUD dependency")
+    return src.encode()
 
 
 def assemble_lua(weapon_keys: list[str], script_tag: str, global_key: str) -> str:
@@ -128,7 +160,7 @@ def assemble_lua(weapon_keys: list[str], script_tag: str, global_key: str) -> st
         f"    GLOBAL_KEY='{global_key}',",
         f"    CONFIG_FILE='wb14_{script_tag}_config.json',",
         f"    STATUS_FILE='wb14_{script_tag}_status.json',",
-        "    cfg={enabled=true,language='zh',boost_hud=true,native_hud=true,gauntlet_model=true,boost_audio=true,hud_scale=0.85,hud_x=0.5,hud_y=0.875,hud_layout_v1=true,hud_layout_v2=true,",
+        "    cfg={enabled=true,language='zh',boost_hud=true,gauntlet_model=true,boost_audio=true,hud_scale=0.85,hud_x=0.5,hud_y=0.875,hud_layout_v1=true,hud_layout_v2=true,",
         "        input_buffer=0.35,boost_key=0x47,driver_key=0x5A,reset_key=0x08,",
         "        ui_toggle_key=0x78,ui_key_auto=true,ui_key_v2=true,ui_show_hint=true,ui_tab=1,",
         "        dodge_delay_scope=1,dodge_delay_ms=35,",
@@ -164,7 +196,6 @@ def build_package(weapon_keys: list[str], zip_name: str, script_path: str, mod_n
     lua_src = assemble_lua(weapon_keys, script_tag, global_key)
     files[script_path] = lua_src.encode("utf-8")
     files["modinfo.ini"] = f"name={mod_name}\nversion={VERSION}\nauthor=WildsBracer\ndescription={desc}\n".encode("utf-8")
-    files.update(collect_hud_files())
     assert NATIVE_SHARED_DIR.is_dir(), f"Missing native shared asset dir: {NATIVE_SHARED_DIR} (run tools/build_native_assets.py)"
     native_shared_rels: set[str] = set()
     for f in sorted(NATIVE_SHARED_DIR.rglob("*")):
@@ -204,7 +235,7 @@ def build_package(weapon_keys: list[str], zip_name: str, script_path: str, mod_n
         if wmeta.get("engine_src"):
             esrc = wmeta["engine_src"]
             assert esrc.is_file(), f"Missing hosted engine script for {wk}: {esrc} (run tools/port_ref_weapons.py)"
-            payload = esrc.read_bytes()
+            payload = native_only_engine(esrc.read_bytes())
             assert b"function mod.wb14_pad(" in payload and b"wb14.rules.reward" in payload and b"wb14.rules.physical" in payload, "Regenerate hosted engines with tools/port_ref_weapons.py"
             if wk=="wp03":
                 assert b"mod.wb14.rules.demo.wp03" in payload and b"mod.wb14.presentation.view" in payload, "Regenerate the DEMO host"

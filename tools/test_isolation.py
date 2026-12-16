@@ -28,7 +28,7 @@ local model=mode=='model' or all
 local arm=mode=='arm' or mode=='fresh' or all
 local hud=mode=='hud' or mode=='fresh' or all
 nativeMockEnabled=true
-mod.cfg.native_hud=native or mode=='timeout' or mode=='partial';mod.cfg.gauntlet_model=model
+mod.cfg.boost_hud=native or mode=='timeout' or mode=='partial';mod.cfg.gauntlet_model=model
 if all or mode=="fresh" then assert(mod.cfg.boost_audio) else mod.cfg.boost_audio=true end
 local a=mod.boost_audio
 if mode=="arm" or mode=="hud" or mode=="fresh" then
@@ -45,6 +45,7 @@ if mode=='late' then d2d=api;tick(2,.06) end
 d2dInitCb();d2dPaintCb();tick(2,.06)
 assert(not mod.native_hud.instance)
 if mode=='timeout' or mode=='partial' then
+    local timer=nativeHudPanels.timer
     if mode=='partial' then nativeHudPanels.timer=nil else nativeMockFailInstantiate=true end
     d2dPaintCb();tick(4,.06)
     if mode=="partial" then assert(not nativeHudState.visible and not mod.native_hud.is_drawing()) end
@@ -53,10 +54,13 @@ if mode=='timeout' or mode=='partial' then
     assert(d2dCalls==0 and d2dImages==0)
     tick(38,.06)
     nativeMockFailInstantiate=false
-    assert(mod.hud.visible() and mod.native_hud.art_only)
-    for n=1,64 do d2dPaintCb() end
-    tick(3,.06)
-    assert(mod.hud.ready and d2dCalls>0 and not mod.native_hud.is_drawing())
+    nativeMockShortOnly=mode=="timeout"
+    assert(not mod.hud.visible() and not mod.native_hud.is_drawing())
+    nativeHudPanels.timer=timer
+    tick(135,.06)
+    if mode=="timeout" then assert(mod.native_hud.stats.factory=="instantiate") end
+    assert(d2dImages==0 and d2dCalls==0 and mod.native_hud.is_drawing())
+    native=true
 else
     d2dPaintCb();tick(38,.06)
 end

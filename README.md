@@ -4,6 +4,8 @@
 
 [参与开发](CONTRIBUTING.md) · [14 武器认领](docs/registry/weapons.csv) · [SDK 与独立测试包](bench/DEVELOP.md) · [Agent 指南](AGENTS.md)
 
+> **本地开发版 1.2.3，待实机验证**　太刀、盾斧和操虫棍共用 Beta 原生 GUI025000。D2D 就绪后才创建面板。加载失败时隐藏并重试，可在 WB14 菜单查看状态。只保留「增幅 HUD」总开关，忽略旧配置中的 `native_hud=false`。移除了旧贴图、简易绘制和盾斧额外的瓶量与回能提示。测试时请先停用旧包，避免残留。
+
 > **v1.2.2-test 全量预发布** 已撤回新招式登记和派生提示试验。修订 B、C 在使用一闪时出现闪退，请勿混装。保留增幅 HUD 和招式操作。
 
 [下载完整 Fluffy 统一安装包](https://github.com/OranImp/Wilds-Bracer-WB14/releases/download/v1.2.2-test/WB14-AllWeapons-Fluffy.zip) · [版本说明与校验文件](https://github.com/OranImp/Wilds-Bracer-WB14/releases/tag/v1.2.2-test)
@@ -24,7 +26,7 @@
 
 1. 退出游戏。准备 REFramework 和 REFramework-D2D，启用 Loose File Loader。先停用旧版 WB14、单武器包和独立的太刀、盾斧增幅模组。
 2. 用 Fluffy Mod Manager 安装上方的 `WB14-AllWeapons-Fluffy.zip`。GitHub 自动生成的 Source code 压缩包不含完整运行资源。
-3. 从桌面重新启动游戏。进入场景，等本地猎人加载稳定后再打开设置。标题界面还在等待玩家，不能据此判断武器是否加载。D2D 未就绪时增幅条隐藏，原生面板等待超时后改用完整贴图。
+3. 从桌面重新启动游戏。进入场景，等本地猎人加载稳定后再打开设置。标题界面还在等待玩家，不能据此判断武器是否加载。D2D 未就绪时增幅条隐藏，已发布的 1.2.2 在原生面板等待超时后改用完整贴图。
 4. 更新后首次测试建议先关闭实验音效，确认动作与 HUD 正常后，再分别打开护腕和 HUD 的本次运行音效。
 
 ## 三把武器的实现进度
@@ -94,7 +96,7 @@ wb14/
 │   ├── core/            # native helpers, hotkey rebinding, JSON config, motion_banks, player, command_result, input
 │   ├── boost/           # shared 3-stock / 25s timer / Focus & Power Prolonger / tent & mount pause state machine
 │   ├── combat/          # safe shallow-cloned makeActualAttackParam multiplier & Offset/Parry controller
-│   ├── ui/              # ZH/EN locales, native HUD + D2D artwork, REFramework ImGui menu
+│   ├── ui/              # ZH/EN locales, native GUI025000 HUD, REFramework ImGui menu
 │   ├── weapons/         # L2 weapon plugins (wp03, wp09, wp10)
 │   └── lifecycle.lua    # runtime hook & tick wiring
 ├── tools/

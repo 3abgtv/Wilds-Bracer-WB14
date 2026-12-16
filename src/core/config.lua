@@ -7,7 +7,6 @@ return function(mod)
         enabled=true,
         language="zh",
         boost_hud=true,
-        native_hud=true,
         gauntlet_model=true,
         beta_camera=true,
         boost_audio=true,

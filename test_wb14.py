@@ -62,6 +62,7 @@ local inTentFlag=nil
 local isMasterFlag=true
 local nativeMockEnabled=false
 local nativeMockFailInstantiate=false
+local nativeMockShortOnly=false
 local nativeHudPanels={
     all=true, scale=true, pat00=true, gauge_all=true, gauge_main=true,
     timer=true, mini_gauge=true, state_all=true, time_few=true,
@@ -658,7 +659,7 @@ sdk={
             function p:call(k,arg)
                 if k=="set_Resource" then p.resPath=arg and arg.path end
                 if k:match("^instantiate") then
-                    if nativeMockFailInstantiate then return nil end
+                    if nativeMockFailInstantiate or (nativeMockShortOnly and k~="instantiate") then return nil end
                     return makeNativePrefabInstance(p.resPath)
                 end
             end
@@ -752,7 +753,7 @@ assert(mod.startup.phase=="ready" and mod.alive and mod.stats.ready, "bootstrap 
 assert(mod.active_plugin and mod.active_plugin.wp_type==10 and mod.active_plugin.ready, "Wp10 not active")
 assert(bankCount==7 and dynamicBanks[6].holder.path=="wb_boost/wp10/wb10_ex.motbank", "Wp10 bank not attached")
 
--- 2. D2D HUD initializes 652 WB14_HUD sprites at 0.85 default scale & paints cleanly
+-- 2. GUI025000 waits for the D2D surface without loading any sprites at 0.85 default scale & paints cleanly
 assert(mod.cfg.hud_scale==0.85 and mod.cfg.hud_x==0.5 and mod.cfg.hud_y==0.875, "Expected default scale 0.85 & normalized 0.5/0.875")
 nativeMockEnabled=true
 tick(3,.05)
@@ -766,14 +767,10 @@ d2d.surface_size=surface
 mod.cfg.native_hud=false
 d2dPaintCb();tick(1,.05)
 assert(not mod.hud.surface_ready() and not mod.native_hud.instance and d2dImages==0)
+d2dPaintCb();tick(4,.05)
+assert(mod.native_hud.is_drawing() and d2dImages==0 and d2dCalls==0,"Beta only, including legacy config")
+mod.cfg.boost_hud=false;tick(1,.05)
 nativeMockEnabled=false
-for _=1,60 do
-    if mod.hud.ready then break end
-    d2dPaintCb()
-end
-assert(mod.hud.ready and mod.hud.images_loaded==652, "expected 652 D2D images, got "..tostring(mod.hud.images_loaded))
-d2dPaintCb()
-assert(d2dCalls>=8, "expected D2D image draws, got "..tostring(d2dCalls))
 
 -- 3. Neutral Boost (G) activates Boost + plays wpEX10_00_000 (slot 0)
 keyState[0x47]=true; tick(1, 0.016); keyState[0x47]=false; tick(1, 0.016)
@@ -1319,8 +1316,8 @@ assert((mod.active_plugin.stats.spiral_hits or 0)>=1, "Expected spiral_hits incr
 deferCarrier=false
 ctrlObj.call=origGetActionNum
 
-mod.cfg.native_hud=true
--- 37. Native HUD Readiness, D2D Suppression, and Instant Fallback
+mod.cfg.boost_hud=true
+-- 37. Native HUD readiness, hide and resume
 nativeMockEnabled=true
 wpType=10; weaponDrawn=true; curActionShort="cIdle"
 mod.boost.deactivate(false, "native_init")
@@ -1337,15 +1334,15 @@ assert(nativeHudState.playStates["PNL_GaugeMain"]=="ACTIVE", "Expected PNL_Gauge
 assert(nativeHudState.playFrames["PNL_Timer"] and nativeHudState.playFrames["PNL_Timer"]>0, "Expected timer frame update")
 assert(#soundMock.plays>=hudPlaysBefore, "Expected audio system active during boost")
 
--- Fallback test: disabling native_hud immediately restores D2D without resetting boost timer or stock
+-- Hiding GUI025000 preserves combat state and enables no other gauge.
 local remDuring=mod.boost.state.remaining
 local resDuring=mod.boost.state.reserve
-mod.cfg.native_hud=false
+mod.cfg.boost_hud=false
 tick(2, 0.05)
 assert(mod.native_hud.is_drawing()==false, "Native HUD must stop drawing when disabled")
-assert(mod.hud.visible()==true, "D2D fallback must recover immediately when Native HUD disabled")
+assert(not mod.hud.visible() and d2dImages==0 and d2dCalls==0)
 assert(mod.boost.is_active()==true and mod.boost.state.reserve==resDuring and mod.boost.state.remaining<remDuring, "HUD fallback broke boost state")
-mod.cfg.native_hud=true
+mod.cfg.boost_hud=true
 tick(2, 0.05)
 assert(mod.native_hud.is_drawing()==true and mod.hud.visible()==false, "Re-enabling native_hud did not resume")
 
@@ -1493,10 +1490,10 @@ mod.cfg.boost_audio=false
 assert(host.route_gauntlet_audio("on_flash", 405, 2)==false)
 mod.cfg.boost_audio=true
 nativeMockEnabled=false
-mod.cfg.native_hud=false
+mod.cfg.boost_hud=false
 mod.tick()
 assert(host.native_hud_drawing()==false, "Expected native_hud_drawing()==false once disabled")
-mod.cfg.native_hud=true
+mod.cfg.boost_hud=true
 mod.tick()
 assert(host.native_hud_drawing()==false, "Expected native_hud_drawing()==false when mock prefab unavailable")
 local r=mod.rules
@@ -1577,14 +1574,16 @@ def verify_real_hosted_engines_lua54() -> None:
         src = (ENGINES_DIR / f"{eng_name}.lua").read_text(encoding="utf-8")
         assert "fallback_draw()" not in src, f"{eng_name} must never emit primitive HUD"
         assert 'boost_scale=0.85' in src, f"{eng_name} missing 0.85 scale"
-        assert 'WB14_HUD/' in src, f"{eng_name} missing WB14_HUD prefix"
+        from build import native_only_engine
+        src=native_only_engine(src.encode()).decode()
+        assert "WB14_HUD" not in src and "ui/hud_fallback" not in src and "WB14_GUI025000_ONLY" in src
         if eng_name == "wp03_engine":
-            for marker in ("quick_sheathe_rate", "qs_rate", "observed_qs_rate", "sustain_grace=.40", "native_hud.reserves_main()", "route_gauntlet_audio(e.name"):
+            for marker in ("quick_sheathe_rate", "qs_rate", "observed_qs_rate", "sustain_grace=.40", "WB14_GUI025000_ONLY", "route_gauntlet_audio(e.name"):
                 assert marker in src, f"wp03_engine missing fix marker: {marker}"
             assert "linear=true" not in src, "wp03_engine should preserve original sheathe_timing curve"
             assert "{name='getSkillWpOffIaiMotionSpeedRate',np=1}" not in src, "wp03_engine still calls np=1"
         else:
-            for marker in ("presentation.cb_main(", "route_gauntlet_audio(name", 'if v.regen or(hud.editing("energy"))then', "hud.phials.draw"):
+            for marker in ("WB14_GUI025000_ONLY", "route_gauntlet_audio(name", "function hud.sample_energy()"):
                 assert marker in src, f"wp09_engine missing fix/preserved marker: {marker}"
         # Syntax-compile & verify chunk under Lua 5.4
         rt = LuaRuntime()
@@ -1677,8 +1676,7 @@ end"""
         with zipfile.ZipFile(zpath, "r") as z:
             assert z.testzip() is None
             names = set(z.namelist())
-            assert "reframework/images/WB14_HUD/frame.png" in names
-            assert "reframework/images/WB14_HUD/pip_064.png" in names
+            assert not any(n.startswith("reframework/images/WB14_HUD") for n in names)
             assert "reframework/fonts/WB14UI-v1.ttf" in names
             assert "reframework/fonts/WB14UI-OFL.txt" in names
             for native_req in (
@@ -1707,7 +1705,7 @@ end"""
                 assert "natives/stm/ls_boost/motion/ls_radiance_v45.motlist.992" in names
             if "wp09" in weapons:
                 assert "reframework/autorun/wb14/wp09_engine.lua" in names
-                assert "reframework/images/WB14_HUD_CB/energy_ready.png" in names
+                assert "WB14_GUI025000_ONLY" in z.read("reframework/autorun/wb14/wp09_engine.lua").decode()
                 assert "natives/stm/cb_boost/motion/cb_fr_hunter_dev07.motlist.992" in names
 
     # Verify trimmed reference mods
