@@ -1,0 +1,4 @@
+def refine_@KEY@(source: str) -> str:
+    """Apply after L0 integration. Keep each anchor unique and independently tested."""
+    # source = replace_once(source, verified_old, replacement, "@KEY@ issue identifier")
+    return source

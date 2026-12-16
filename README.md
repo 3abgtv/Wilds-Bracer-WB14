@@ -1,130 +1,34 @@
-# WB14 1.2.2 测试版
+# WB14 bench · 武器开发工作台
 
-> **v1.2.2-test 全量预发布** 已撤回新招式登记和派生提示试验。修订 B、C 在使用一闪时出现闪退，请勿混装。保留增幅 HUD 和招式操作。
+这里是给贡献者的开发分支。想安装模组请到 [main 的安装说明](https://github.com/OranImp/Wilds-Bracer-WB14/tree/main) 或 [预发布列表](https://github.com/OranImp/Wilds-Bracer-WB14/releases)。
 
-[下载完整 Fluffy 统一安装包](https://github.com/OranImp/Wilds-Bracer-WB14/releases/download/v1.2.2-test/WB14-AllWeapons-Fluffy.zip) · [版本说明与校验文件](https://github.com/OranImp/Wilds-Bracer-WB14/releases/tag/v1.2.2-test)
+**目标**　用仓库内的真实 L0 开发独立武器插件，提交可直接审查的 `main` PR。基线为 [v1.2.2-test · e9ca84f](https://github.com/OranImp/Wilds-Bracer-WB14/commit/e9ca84fc5d578e708deb8b2c690c622eb34e3d4f)。当前主线包含太刀 wp03、盾斧 wp09、操虫棍 wp10。新武器优先采用 wp10 的原生插件结构。
 
-太刀逆袈裟斩追击命中时加入 EX026 音轨，次击或动作结束时停止，实际听感待验证。太刀和操虫棍的回避组合键保护默认从 60 ms 缩短至 35 ms，进入翻滚后清除旧输入。
-
-**增幅重开**　太刀、盾斧、操虫棍在增幅中再次按下增幅键或双摇杆，直接消耗一豆（100 点），舍弃旧计时，按本次强化持续重新计满。长按不连扣。储备不足一豆时保持当前计时。没有按比例返还选项，后续武器沿用 L0 规则。
-
-盾斧在集中模式下，追解按住、长按双攻击自动装瓶的超解、全解出手前和增幅蓄力开红剑期间可用左摇杆调整朝向。左摇杆回中后交还原生瞄准。待实机验证转向手感。
-
-三把武器共用 L0 储备、计时、暂停与收尾规则。直接切换只保留储备，攻击不续时。旧配置首次迁移会关闭必定异常积累，之后可手动开启。详见 [动作值与已知限制](docs/DEMO_1.2.0.md)。
-
-本版优化操虫棍的空中加速与大车轮扣能，调整 HUD 加载、护腕音效与特效、太刀镜头。已补齐太刀与盾斧的五个音库，修正护腕和 HUD 音库内部引用。本机使用 REFramework Nightly 01473，完整包不含前置。拔刀二连斩整招基础耐力为 40。仅用于本地单人测试。
-
-## 安装与武器识别
-
-统一包支持 **太刀、盾斧、操虫棍**。WB14 是面向 14 把武器的框架名，其余 11 把尚未接入。**武器设置页只显示当前手持武器的专属选项**，不会同时列出三把武器。请在单人训练场实际换到目标武器，再查看设置窗口中的当前武器名。
-
-1. 退出游戏。准备 REFramework 和 REFramework-D2D，启用 Loose File Loader。先停用旧版 WB14、单武器包和独立的太刀、盾斧增幅模组。
-2. 用 Fluffy Mod Manager 安装上方的 `WB14-AllWeapons-Fluffy.zip`。GitHub 自动生成的 Source code 压缩包不含完整运行资源。
-3. 从桌面重新启动游戏。进入场景，等本地猎人加载稳定后再打开设置。标题界面还在等待玩家，不能据此判断武器是否加载。D2D 未就绪时增幅条隐藏，原生面板等待超时后改用完整贴图。
-4. 更新后首次测试建议先关闭实验音效，确认动作与 HUD 正常后，再分别打开护腕和 HUD 的本次运行音效。
-
-## 三把武器的实现进度
-
-以下为 v1.2.2-test 已接入的代码和资源。离线检查覆盖模块加载和武器切换，尚未完成正式版实战验收。
-
-### 太刀 · wp03
-
-- 已接入拔刀二连斩、增幅纳刀【光芒】、居合【刹那】、抵消斩【一闪】与追击、无双连斩及疾走居合。二连斩成功发动时整招扣一次基础耐力，默认 40，保留游戏减耗效果。
-- 增幅下默认赤刃斩Ⅱ、Ⅲ加速 20%，气刃大回旋斩和赤刃旋转斩加速 10%。两组可分别关闭。赤刃斩Ⅰ不套用这些加速。
-- 新招按 [DEMO 动作值对照](docs/DEMO_1.2.0.md) 处理，未额外叠加作者强化倍率。待核对连续命中、动作打断、近墙运镜和护腕发光时机。
-
-### 盾斧 · wp09
-
-- 已接入剑、斧两种模式。剑模式包含增幅蓄力、单／双回旋、超高压属性斩、耗瓶与剑强化。满足耗瓶条件后可回复剑能量，仍需装填。
-- 斧模式包含增幅起手、防御反击、属性解放与高解／超解派生。已接入瓶数和回能显示、精准防御、相杀及解放斩加速选项。
-- 取消普通增幅和超解的通用增伤。剑解后两斩每耗一瓶增加 5%，消耗 2 至 5 瓶分别获得 10、20、40、60 秒基础回能。待实测普通瓶和过充能瓶混用、蓄力打断、换武器后的回能计时，以及盾斧专用 HUD 与共享 HUD 的显示。
-
-### 操虫棍 · wp10
-
-- 已修复计时到零后增幅状态残留，调整首击卡肉和猎虫连斩伤害。大车轮在增幅中不重复扣能、不续时。未增幅时，大车轮和启动动作在引擎接受动作切换后扣能，等待超时或请求被拒绝时不扣能。
-- 三色精华与增幅同时生效时，符合条件的空中动作按进入时速度的 1.2 倍播放。退出时仅恢复本模组仍在控制的速度。
-
-- 使用统一入口内置插件和独立动作库，已接入增幅相杀大车轮、猎虫连斩、飞圆斩派生、输入缓冲和取消窗口。
-- 已接入部分空中动作加速及攻击倍率换算。多色精华和粉尘相关事件已有跟踪，实际采集、粉尘效果与伤害仍需逐项实测。
-- 待验证起跳、落地、受击取消和切换武器后的动作恢复。没有单独的 `wp10_engine.lua` 属于正常情况。
-
-## 看不到武器时
-
-| 现象 | 检查与恢复 |
+| 入口 | 用途 |
 |---|---|
-| 只看到一把武器 | 关闭设置，实际切换当前使用的武器，再查看当前武器名和武器页。只更换备用栏不会切换页面。 |
-| 太刀或盾斧没有专属功能 | 检查游戏目录下的 `reframework/autorun/wb14/wp03_engine.lua` 和 `wp09_engine.lua`，以及 `natives/stm/ls_boost/` 和 `natives/stm/cb_boost/`。只有入口脚本也可能显示武器名。 |
-| 操虫棍没有动作 | 检查 `reframework/autorun/wb14_all_weapons_boost.lua` 和 `natives/stm/wb_boost/wp10/` 下的动作库与动作列表。 |
-| 热重载后太刀、盾斧失效 | 离线复现过同一 Lua 环境保留旧模块缓存时两个引擎均加载失败。完整退出游戏，确认只启用一个统一包，再重新启动。 |
-| 仍未恢复 | 核对版本、模组总开关和前置。记录当前武器、操作步骤、设置页及诊断页截图。查看 `reframework/data/wb14_all_status.json` 的版本和启动阶段。进入场景后，`weapon_host.mounted` 正常为 2，`load_errors` 为 0。操虫棍内置，不计入这两个外部引擎。 |
+| [优化现有武器](bench/EXISTING.md) | 跑三武器回归、用公开发行包验证真实托管 Lua、提交引擎修正 |
+| [开发者指南](bench/GUIDE.md) | 两个目录、生成插件、本地测试、提 PR、排错 |
+| [L0 接口与行为](bench/CONTRACT.md) | 生命周期、扣豆、输入、动作、命中、资源、性能 |
+| [Agent 工作指令](AGENTS.md) | 可直接交给编码助手的任务流程与提示词 |
+| [PR 模板](bench/PR.md) | 提交证据、风险和验收项 |
+| [最小插件](bench/plugin.lua.in) · [测试](bench/case.lua.in) · [接入记录](bench/report.md.in) | `new` 自动生成，均可阅读修改 |
+| [L0 源码](src/core) · [增幅状态机](src/boost/state.lua) · [操虫棍实例](src/weapons/wp10_insect_glaive.lua) | 直接来自主线，避免维护第二份底座 |
 
-## 卸载、保留设置与回滚
+## 先跑一个例子
 
-先退出游戏。需要保留设置时，备份游戏目录 `reframework/data/` 下的 `wb14_all_config.json`、`mhwilds_long_sword_boost.json`、`mhwilds_charge_blade_offset.json`（如存在）。
+在全新目录运行，推荐 Python 3.11 或 3.12，Git 和 PowerShell。只有克隆及安装依赖需要网络。若本机要求代理，请先按自己的网络环境配置 Git 和 pip。
 
-- **Fluffy 安装**：在管理器里停用 WB14 统一包，确认卸载完成后再移除下载包。回滚时先停用新版，再启用之前备份的版本。
-- **项目脚本安装**：仅在本机仍保有对应的 `dist/wb14_local_installed.json` 时，从该项目目录运行 `python -B tools/stage_local.py --uninstall`。脚本按清单移除文件，如其他模组后来覆盖了同一路径，先备份并核对。
-- **手动解压安装**：用安装时的原 ZIP 对照相对路径。先将仅属于 WB14 且内容未变的文件移到游戏目录外，重名文件从安装前备份还原。不要整目录删除 `natives`、`reframework`、共享字体或贴图。
-- **仅重置设置**：退出游戏后将以上配置文件移到备份目录，下次启动会使用默认值。太刀、盾斧独立版本可能共用配置，切回独立版时请还原原配置。
-
-卸载后重新启动，确认 WB14 设置入口消失。无需操作 Steam 存档，也无需卸载其他模组使用的 REFramework、D2D 或 Loose File Loader。
-
-## 默认键位与独立设置窗口 / Controls & Standalone UI
-
-默认键位对齐 Ascendance Beta 习惯，进游戏会自动扫描 `app.GameInputManager` 并选择一个**未被游戏与 WB14 占用的空闲快捷键**（默认从 `F9` 起，实际以 HUD 为准 挑选，并在 HUD 旁显示 `[热键] UI`），直接按下即可独立唤起 **多标签设置窗口**（也可在 `Insert -> Script Generated UI` 点击打开），支持实时改键、开关组合键、切换手柄预设与一键重新扫描（自动保存至 `wb14_<tag>_config.json`）：
-
-| 功能 | 键鼠默认 | 手柄默认 |
-|---|---|---|
-| 开启 / 消耗下一豆重开（v1.2.2） | `G`（可改键） | `L3 + R3`（可选 `LB + L3` / 禁用） |
-| 增幅驱动技（`Wp10`: 增幅相杀大车轮） | `G + 左键 + 右键` 或单键 `Z`（可改键/独立开关） | `RB + Y + B` / `R1 + △ + ○`（兼容 `L3 + R3 + Y + B`） |
-| 大车轮后派生 | 左键（猎虫连斩）/ 右键（飞圆斩） | `Y`/`△`（猎虫连斩）、`B`/`○`（飞圆斩） |
-| 紧急动作复位 | `Backspace`（可改键） | — |
-
----
-
-## 仓库结构 / Repository Layout
-
-```text
-wb14/
-├── src/
-│   ├── core/            # native helpers, hotkey rebinding, JSON config, motion_banks, player, command_result, input
-│   ├── boost/           # shared 3-stock / 25s timer / Focus & Power Prolonger / tent & mount pause state machine
-│   ├── combat/          # safe shallow-cloned makeActualAttackParam multiplier & Offset/Parry controller
-│   ├── ui/              # ZH/EN locales, native HUD + D2D artwork, REFramework ImGui menu
-│   ├── weapons/         # L2 weapon plugins (wp03, wp09, wp10)
-│   └── lifecycle.lua    # runtime hook & tick wiring
-├── tools/
-│   ├── build_motbank.py # byte-exact mbnk v4 compiler
-│   ├── package_release.py # packs 00-Prerequisites + Fluffy zips + QuickTest bundle + SHA256SUMS
-│   └── trim_ref_mods.py # reference mod dead-asset trimmer
-├── docs/architecture.md # 14-weapon L0/L1/L2 design & analysis notes
-├── build.py             # dual-target Fluffy packager (--weapon wp10 / --all)
-└── test_wb14.py         # Lua 5.1 & Lua 5.4 offline test suite
+```powershell
+git clone --branch bench https://github.com/OranImp/Wilds-Bracer-WB14.git wb14-bench
+cd wb14-bench
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r bench/requirements.txt
+.\.venv\Scripts\python.exe -B bench/wb.py demo
+.\.venv\Scripts\python.exe -B bench/selftest.py
 ```
 
-详见 [docs/architecture.md](docs/architecture.md)。
+看到 `PASS wp99 Lua 5.1` 和 `PASS wp99 Lua 5.4` 表示离线示例通过。`wp99` 只存在于模拟器中。自测还会在临时目录生成真实格式的插件，检查拒绝重复注册、非法编号和错误绑定。Linux / macOS 将 Python 路径替换为 `.venv/bin/python`。
 
----
+**优化已有武器**　运行 `python -B bench/wb.py existing` 验证三把武器。持有 v1.2.2-test 全量包时，用 `python -B bench/wb.py existing --release <zip路径>` 加测太刀、盾斧的真实引擎脚本。请使用上面安装了 lupa 的解释器，详见[修改指南](bench/EXISTING.md)。
 
-## 本地构建与测试 / Building & Testing Locally
-
-需要 Python 3.10+ 与 `lupa`（支持 Lua 5.1 / 5.4 离线回归测试），并将武器二进制资产放置于本地未追踪的 `assets/`（以及 HUD 精灵图）：
-
-```bash
-# 构建单武器与全武器 Fluffy 包
-python -B build.py
-
-# 运行 Lua 5.1 与 Lua 5.4 全量离线回归测试
-python -B test_wb14.py
-
-# 打包前置、Fluffy 包与一键测试包（产出位于 dist/release/）
-python -B tools/package_release.py
-```
-
----
-
-## 致谢与说明 / Credits & Notice
-
-- [REFramework](https://github.com/praydog/REFramework) (`praydog`)
-- [REFramework-D2D](https://github.com/cursey/reframework-d2d) (`cursey`)
-- 本仓库当前为 **公开测试仓库**，核心代码架构参考已公开的 `LongSwordBoost` / `ChargeBladeBoost` 工程范式重构；后续计划逐步补充其余 11 种武器插件与 L1 Cancel/CLIP 重编工具链。
+**新增武器**　按[开发者指南](bench/GUIDE.md)从最新 `main` 创建功能分支。工具留在旁边的 `wb14-bench`，不要把整个工作台合入主线。模拟测试不需要游戏、Steam、REFramework、私有资源或原作者工程。它无法保证引擎内动作、音画与操作手感，实机验证需单独记录。

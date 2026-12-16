@@ -1,0 +1,20 @@
+-- MODULE weapons/@KEY@_@SLUG@
+-- Minimal native plugin. No guessed motion IDs, attack hooks or assets.
+do
+    local p={id="@KEY@",wp_type=@N@,name="@SLUG@",ready=false}
+    function p.on_activate(m)
+        p.ready=true
+    end
+    function p.on_tick(m,now)
+        if not p.ready or m.active_plugin~=p or m.boost.paused or m.boost.in_tent then return end
+        if m.input.peek()=="boost" and m.input.consume("boost") then
+            -- Explicit input only. For an animated startup, commit once on confirmed entry.
+            m.boost.activate("manual")
+        end
+    end
+    function p.on_teardown(m,reason)
+        p.ready=false
+        -- Restore only overrides owned by this plugin. L0 detaches banks by p.id.
+    end
+    mod.register_weapon(p)
+end
