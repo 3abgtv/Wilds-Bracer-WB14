@@ -1,6 +1,6 @@
 # 参与 WB14 开发
 
-**新武器使用 L0 观察 SDK 2.0.0-rc.2。** 在 rc.2 合入主线前，从上游 `feat/l0-2-release` 派生功能分支，向该分支提草稿 PR。主线包含本 SDK 后改用最新 `main`。使用同一检出的 `bench/` 工具，确认存在 `src/native2/sdk.lua`。已有 alpha.2 插件参照[迁移说明](bench/GUIDE.md#迁移已有观察器)，历史 bench 分支使用 SDK 1.x。
+**新武器使用 L0 观察 SDK 2.0.0-rc.2。** 从上游最新 `main` 派生功能分支，向 `main` 提交草稿 PR。使用同一检出的 `bench/` 工具，确认存在 `src/native2/sdk.lua`。已有 alpha.2 插件参照[迁移说明](bench/GUIDE.md#迁移已有观察器)和[双刀接入记录](docs/wp02.md)。历史 bench 分支使用 SDK 1.x。
 
 `main` 受保护，须通过 PR、与主线同步、通过 `regression` 并解决评审对话后才能合并。当前最低批准数为 0，维护者可自行审阅后合并。禁止强推或删除主线。
 

@@ -6,9 +6,9 @@
 
 ## 从 alpha.2 升级
 
-合入主线前请使用 `feat/l0-2-release`。清单、生成器、观察脚本和玩家版版本号同为 `2.0.0-rc.2`。旧版清单必须[明确迁移](../bench/GUIDE.md#迁移已有观察器)。保留 `build.py --l0` 和 `tests/check_l0_alpha.py` 两个旧入口，均调用当前 SDK。
+从最新 `main` 开始开发。清单、生成器、观察脚本和玩家版版本号同为 `2.0.0-rc.2`。旧版清单必须[明确迁移](../bench/GUIDE.md#迁移已有观察器)。保留 `build.py --l0` 和 `tests/check_l0_alpha.py` 两个旧入口，均调用当前 SDK。
 
-rc.2 吸收[双刀迁移工作](https://github.com/OranImp/Wilds-Bracer-WB14/pull/6)中的通用动作采样。后续武器可在确认增幅后读取收刀状态、动作短名、类别与编号，以及动画库、编号和帧。跨帧比较必须核对连续性。采样失败只丢弃本次动作字段，不带出游戏对象或缓存旧动作。详见[字段表](../bench/CONTRACT.md)。双刀专属判定和示例数据仍由原贡献分支单独维护。
+rc.2 吸收[双刀迁移工作](https://github.com/OranImp/Wilds-Bracer-WB14/pull/6)中的通用动作采样。后续武器可在确认增幅后读取收刀状态、动作短名、类别与编号，以及动画库、编号和帧。跨帧比较必须核对连续性。采样失败只丢弃本次动作字段，不带出游戏对象或缓存旧动作。详见[字段表](../bench/CONTRACT.md)。[双刀 wp02](wp02.md) 已通过该接口接入观察包，保留原作者和迁移历史。当前只记录裂空回避第一段候选，未加入玩家版。
 
 ## 与盾斧兼容候选的关系
 
@@ -23,6 +23,7 @@ rc.2 吸收[双刀迁移工作](https://github.com/OranImp/Wilds-Bracer-WB14/pul
 ```powershell
 python -B build.py --l0-sdk
 python -B tests/check_l0_sdk.py
+python -B bench/wb.py check wp02
 python -B bench/kit.py audit
 python -B bench/wb.py existing l0
 python -B bench/selftest.py --l0
@@ -32,6 +33,8 @@ python -B bench/selftest.py --l0
 - [新增武器](../bench/GUIDE.md)使用 `bench/wb.py new wpNN slug`，新增模块自动编入统一观察包。`check wpNN` 直接执行该包的入口。检测到任一旧独立武器包或旧统一包时，观察包自动退出。
 - 直接运行打包后的入口，在 Lua 5.1 和 5.4 分别模拟太刀、盾斧、操虫棍开局。检查切换、暂停、帐篷、失控、卸载、收刀输入观测、禁用或缺失的能力、按键隔离、动画切换失败及恢复。太刀只模拟 1.15 暴露的状态接口，未加载旧太刀。
 - `existing l0` 和 `selftest.py --l0` 另行回归原有盾斧、操虫棍和公共代码。使用经核验的基线 ZIP 时，运行 `python -B bench/wb.py existing l0 --release <zip>`、`python -B bench/selftest.py <zip> --l0` 和 `python -B bench/kit.py pack l0 <zip> --ci`。仅从托管引擎中执行盾斧。只用 `build.py --l0-sdk` 生成本版开发包。
+
+[双刀离线用例](../tests/wp02.lua)覆盖双刀开局、四种鬼人闪身、按下沿去重、切换和失效引用。每次提交同时记录基线 SHA 和 SDK 包摘要。
 
 ## 增幅观察和请求
 

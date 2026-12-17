@@ -8,6 +8,7 @@
 |---|---|
 | 新增武器 | `build.py --l0-sdk` 生成 `dist/WB14-L0-SDK-2.0.0-rc.2.zip`。`L0_SDK_VERSION` 与 `L0_VERSION` 同源，运行时 `mod.SDK_VERSION` 和清单必须精确匹配。 |
 | 迁移 alpha.2 | `bench/wb.py migrate wpNN --dry-run` 预览。去掉预览参数写清单，再运行 `check wpNN` 和 `audit`。详见[迁移步骤](GUIDE.md#迁移已有观察器)。 |
+| 双刀 wp02 | `bench/wb.py check wp02` 运行[裂空回避候选](../docs/wp02.md)的打包入口检查。使用观察 SDK，读取新版 GUI025000 模式。 |
 | 旧兼容回归 | `bench/wb.py existing l0` 仅覆盖 wp09、wp10 的 1.x 路径，原 `SDK_VERSION = "1.0.0"`。 |
 | 盾斧 CB07 | `tests/check_cb07.py` 可离线模拟。持有指定 HUD02 输入包时可运行[脚本集成回归](../docs/CB07.md)。 |
 | [L0 玩家版](../docs/L0_PLAYER.md) | `tests/check_player.py --release <zip>` 检查实际盾斧脚本和宿主。`build.py --l0-player <zip>` 生成独立玩家包，公开资源路线还需要 `--hud-template`。 |
