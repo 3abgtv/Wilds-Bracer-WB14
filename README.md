@@ -23,7 +23,7 @@ WB14 是《怪物猎人 荒野》的增幅护腕开发项目。14 个武器槽�
 
 ## 快速验证
 
-
+从最新 `main` 派生开发分支，使用同一检出目录和 Python 3.12。装好 [Lua 运行时依赖](bench/requirements.txt) 后在仓库根执行以下命令。
 
 ```powershell
 python -B bench/wb.py demo

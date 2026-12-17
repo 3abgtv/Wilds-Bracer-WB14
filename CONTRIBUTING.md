@@ -4,9 +4,9 @@
 
 `main` 受保护，须通过 PR、与主线同步、通过 `regression` 并解决评审对话后才能合并。当前最低批准数为 0，维护者可自行审阅后合并。禁止强推或删除主线。
 
-观察 SDK 已进入 `main`。维护[玩家版](docs/L0_PLAYER.md)时从最新 `main` 开始。现有三把武器的玩家宿主与新武器观察接口分别构建、分别验收。
-
 ## 先认领
+
+观察 SDK 已进入 `main`。维护[玩家版](docs/L0_PLAYER.md)时从最新 `main` 开始。现有三把武器的玩家宿主与新武器观察接口分别构建、分别验收。
 
 查 [14 把武器](docs/registry/weapons.csv) 和[现有 Issue](https://github.com/OranImp/Wilds-Bracer-WB14/issues)，用[认领表单](https://github.com/OranImp/Wilds-Bracer-WB14/issues/new?template=claim.yml)写明范围。现有武器允许按不同问题并行协作。Issue 不会自动锁定武器。主负责人在 PR 中更新表格，协作者和分工记在关联 Issue。
 
