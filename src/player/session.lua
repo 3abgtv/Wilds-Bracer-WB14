@@ -28,12 +28,13 @@ do
     end
     -- Every Charge Blade layer request, including the original driver's
     -- non-restart paths, is routed through this same bounds check.
-    function mod.checked_layer(m,slot)
+    function mod.checked_layer(m,slot,expected)
         if not live(m) or not mod.valid(slot) or slot<0 or slot%1~=0 then return nil end
         local ok,count=pcall(m.call,m,"getLayerCount")
-        if not ok or not mod.valid(count) or count%1~=0 or slot>=count then return nil end
+        if not ok or not mod.valid(count) or count%1~=0 or slot>=count
+            or (expected and count~=expected) or not live(m) then return nil end
         local layer=m:call("getLayer",slot)
-        if live(layer) then return layer end
+        if live(m) and live(layer) then return layer end
     end
     function mod.register_weapon(p)
         assert(type(p)=="table" and type(p.wp_type)=="number" and not mod.weapons[p.wp_type])
@@ -50,13 +51,18 @@ do
         if not mod.active_plugin or not same(c.hunter,h) or not live(c.handling)
             or not live(c.player) or not live(c.go) or not live(c.pm) then return false end
         return h:call("get_IsMaster")==true and h:call("get_IsUserControl")==true
+            and same(sdk.get_managed_singleton("app.PlayerManager"),c.pm)
+            and same(h:call("get_BaseActionController"),c.action_ctrl)
             and same(c.pm:call("getMasterPlayer"),c.player) and same(c.player:call("get_Character"),h)
             and same(c.player:call("get_Object"),c.go) and c.go:call("get_Valid")==true
             and same(h:call("get_WeaponHandling"),c.handling) and h:call("get_WeaponType")==c.wp_type
     end
-    function mod.input_weapon_is_current(h)
+    function mod.player_attached(h)
         local ok,owner=pcall(matches,h)
         return ok and owner==true
+    end
+    function mod.input_weapon_is_current(h)
+        return not stats.blocked and not stats.leaving and not stats.starting and mod.player_attached(h)
     end
     -- Native callbacks can run between the game changing equipment and our
     -- next frame. A cached plugin alone is never permission to touch a hit.
@@ -75,34 +81,44 @@ do
     function mod.current_action(h)
         h=h or mod.cache.hunter
         local ctrl=mod.cache.action_ctrl
-        if not same(h,mod.cache.hunter) or not live(ctrl) then return nil end
+        if not same(h,mod.cache.hunter) or not live(ctrl) or not mod.input_weapon_is_current(h) then return nil end
         local ok,act=pcall(ctrl.call,ctrl,"get_CurrentAction")
-        if not ok or not live(act) then return nil end
+        if not ok or not live(act) or not live(ctrl) then return nil end
         local cat,idx=-1,-1
         local read,aid=pcall(ctrl.call,ctrl,"get_CurrentActionID")
         if read and aid then
             pcall(function() cat=aid._Category or sdk.get_native_field(aid,sdk.find_type_definition("ace.ACTION_ID"),"_Category") or -1 end)
             pcall(function() idx=aid._Index or sdk.get_native_field(aid,sdk.find_type_definition("ace.ACTION_ID"),"_Index") or -1 end)
         end
+        if not live(act) or not live(ctrl) or not same(h:call("get_BaseActionController"),ctrl) then return nil end
         local name=mod.typename(act) or ""
         return act,cat,idx,name:match("([^.]+)$") or name
     end
 
     local function cleanup(label,fn,...)
         local ok,err=pcall(fn,...)
-        if not ok then mod.fail(label,err) end
+        if not ok then
+            stats.blocked=stats.blocked or label
+            mod.fail(label,err)
+        end
     end
-    function mod.teardown_active(reason)
-        local prev=mod.active_plugin
-        stats.leaving=true
+    local function invalidate_commands(prev)
         stats.generation=stats.generation+1
         mod.command_result.invalidate()
-        mod.damage.release()
-        mod.input.clear()
+        cleanup("damage.release",mod.damage.release)
+        cleanup("input.clear",mod.input.clear)
         mod.input.last_action_addr=nil;mod.input.last_action_short=nil
         mod.input.self_request_until=0
-        mod.dodge_delay.clear()
+        cleanup("dodge.clear",mod.dodge_delay.clear)
         if prev then mod.hotkey.release_required=true end
+    end
+    function mod.teardown_active(reason,keep)
+        if stats.leaving then return end
+        local prev=mod.active_plugin
+        stats.leaving=true
+        invalidate_commands(prev)
+        -- Retire commands before a hosted stop can call back into the game.
+        if keep~=nil then cleanup("boost.leave",mod.boost.leave,prev,keep) end
         cleanup("fx.stop",mod.bracer_fx.stop)
         cleanup("arm.release",mod.release_bracer)
         if prev then
@@ -114,17 +130,69 @@ do
         cleanup("hud.clear",mod.native_hud.on_weapon_switch)
         cleanup("audio.clear",mod.boost_audio.on_weapon_switch)
         stats.active_wp=-1;stats.active_name="None"
+        if stats.blocked then
+            -- A failed rollback can leave native resources in an unknown state.
+            -- Finish other cleanups but never retry this instance or spend its carry.
+            mod.cache={}
+            mod.boost.carry=nil
+            stats.recovery="reload"
+            if mod.weapon_host then cleanup("host.shutdown",mod.weapon_host.shutdown_all) end
+        end
         stats.leaving=false
     end
     local function suspend(h,reason)
         local c=mod.cache
         local keep=same(c.hunter,h)
         if mod.active_plugin or (c.hunter and not keep) then
-            mod.boost.leave(mod.active_plugin,keep)
-            mod.teardown_active(reason)
+            mod.teardown_active(reason,keep)
         end
-        mod.cache=keep and {hunter=h} or {}
+        mod.cache=not stats.blocked and keep and {hunter=h} or {}
         return false
+    end
+    -- The old plugin can synchronously change equipment or lose control.
+    -- A failed handoff must not consume carry in an unconfirmed successor.
+    local function master(pm,p,h)
+        return same(sdk.get_managed_singleton("app.PlayerManager"),pm)
+            and same(pm:call("getMasterPlayer"),p) and same(p:call("get_Character"),h)
+            and h:call("get_IsMaster")==true
+    end
+    local function confirm(pm,p,h,wp,handling,go,ctrl,motion,layer)
+        if not master(pm,p,h) or h:call("get_IsUserControl")~=true
+            or not same(p:call("get_Object"),go) or go:call("get_Valid")~=true
+            or not same(h:call("get_BaseActionController"),ctrl) then return false end
+        if wp==10 then
+            local typ=sdk.typeof("via.motion.Motion")
+            if not typ or not same(go:call("getComponent(System.Type)",typ),motion)
+                or not same(motion:call("get_GameObject"),go)
+                or not same(mod.checked_layer(motion,0),layer) then return false end
+        end
+        return same(h:call("get_WeaponHandling"),handling) and h:call("get_WeaponType")==wp
+    end
+    local function abort(pm,p,h,reason)
+        stats.aborts=(stats.aborts or 0)+1
+        stats.last_abort=reason
+        if mod.active_plugin then mod.teardown_active(reason) end
+        if stats.blocked then return false end
+        if master(pm,p,h) then mod.cache={hunter=h}
+        else mod.boost.leave(nil,false);mod.cache={} end
+        return false
+    end
+    -- A controller can be replaced without a weapon swap. Retire only the
+    -- action scope. The paid ledger, private HUD, banks and bracer stay bound.
+    local function rebind_controller(plugin)
+        stats.leaving=true
+        invalidate_commands(plugin)
+        if plugin and plugin.on_controller_change then
+            cleanup("controller."..plugin.id,plugin.on_controller_change)
+        end
+        stats.leaving=false
+        if stats.blocked then
+            mod.teardown_active("controller_failed",false)
+            return false
+        end
+        stats.controller_changes=(stats.controller_changes or 0)+1
+        mod.status_dirty=true
+        return true
     end
     local function read_player()
         local pm=sdk.get_managed_singleton("app.PlayerManager")
@@ -148,41 +216,72 @@ do
             if not live(layer) then return suspend(h,"layer") end
             weapon=h:call("get_Weapon")
         end
-        if not same(h:call("get_WeaponHandling"),handling) or h:call("get_WeaponType")~=wp
+        if not same(h:call("get_BaseActionController"),ctrl)
+            or not same(h:call("get_WeaponHandling"),handling) or h:call("get_WeaponType")~=wp
             or not same(p:call("get_Character"),h) or not same(p:call("get_Object"),go) then
             return suspend(h,"changed_during_read")
         end
         local c=mod.cache
         local keep=same(c.hunter,h)
+        if stats.suspended_wp==wp and keep then return false end
         local changed=not keep or c.wp_type~=wp or not same(c.handling,handling) or not same(c.go,go)
+            or not same(c.player,p) or not same(c.pm,pm)
             or (wp==10 and (not same(c.motion,motion) or not same(c.layer,layer)))
         if changed then
-            mod.boost.leave(mod.active_plugin,keep)
-            mod.teardown_active("weapon_change")
+            mod.teardown_active("weapon_change",keep)
+            if stats.blocked then return false end
+            if not confirm(pm,p,h,wp,handling,go,ctrl,motion,layer) then
+                return abort(pm,p,h,"changed_during_teardown")
+            end
+            stats.suspended_wp=nil;stats.recovery=nil
+        elseif not same(c.action_ctrl,ctrl) then
+            if not rebind_controller(mod.active_plugin) then return false end
+            if not confirm(pm,p,h,wp,handling,go,ctrl,motion,layer) then
+                return suspend(master(pm,p,h) and h or nil,"changed_during_rebind")
+            end
         end
         mod.cache={pm=pm,player=p,hunter=h,go=go,handling=handling,wp_type=wp,action_ctrl=ctrl,
             motion=motion,layer=layer,weapon=weapon}
         if changed then
-            stats.swaps=stats.swaps+1
             if plugin and plugin._installed~=false then
                 mod.active_plugin=plugin
-                stats.active_wp=wp;stats.active_name=plugin.name_zh or plugin.name
-                if plugin.on_activate then plugin.on_activate(mod) end
+                if plugin.on_activate then
+                    stats.starting=true
+                    local ok,err=pcall(plugin.on_activate,mod)
+                    stats.starting=false
+                    if not ok or err==false then
+                        mod.fail("activate."..plugin.id,ok and "activation rejected" or err)
+                        abort(pm,p,h,"activation_failed")
+                        -- A complete rollback permits a verified different
+                        -- weapon (or a new hunter) to resume, never a hot loop.
+                        if not stats.blocked then
+                            stats.suspended_wp=wp;stats.recovery="switch_weapon"
+                        end
+                        return false
+                    end
+                end
+                if not confirm(pm,p,h,wp,handling,go,ctrl,motion,layer) then
+                    return abort(pm,p,h,"changed_during_activation")
+                end
                 mod.boost.enter(plugin)
+                stats.active_wp=wp;stats.active_name=plugin.name_zh or plugin.name
             end
+            stats.swaps=stats.swaps+1
         end
         return mod.active_plugin~=nil
     end
     function mod.sync_player()
+        if stats.blocked or stats.leaving or stats.syncing then return false end
         if not sdk.is_managed_object then
-            if mod.active_plugin then
-                mod.boost.leave(mod.active_plugin,false)
-                mod.teardown_active("no_validity_check")
+            if mod.active_plugin or mod.cache.hunter or mod.boost.carry~=nil then
+                mod.teardown_active("no_validity_check",false)
             end
             mod.cache={}
             return false
         end
+        stats.syncing=true
         local ok,res=pcall(read_player)
+        stats.syncing=false
         if ok then return res end
         -- Never continue a tick using a partially populated or previous cache.
         mod.fail("read_player",res)

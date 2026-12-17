@@ -21,23 +21,24 @@ do
         local typ=sdk.typeof("via.motion.Motion")
         local m=typ and arm:call("getComponent(System.Type)",typ)
         local mid=identity(m)
-        if not mid or mod.typename(m)~="via.motion.Motion" or m:call("get_Started")~=true then return end
+        if not mid or mod.typename(m)~="via.motion.Motion" or not live(m)
+            or m:call("get_Started")~=true or not live(m) then return end
         local parent=m:call("get_GameObject")
-        if not live(parent) or not mod.same(parent,arm) then return end
+        if not live(parent) or not live(arm) or not mod.same(parent,arm) or not live(m) then return end
         local asset=m:call("get_MotionBankAsset")
         local bank=live(asset) and asset:call("get_ResourcePath")
         if type(bank)~="string" or bank:lower():gsub("\\","/"):gsub("^natives/stm/",""):gsub("%.motbank%.4$",".motbank")~=path then return end
         for i=0,2 do
-            if m:call("hasMotion(System.UInt32,System.UInt32)",0,i)~=true then return end
+            if not live(m) or not live(asset) or m:call("hasMotion(System.UInt32,System.UInt32)",0,i)~=true then return end
         end
         -- The count must still be exact immediately before indexing.
-        if not live(m) or m:call("getLayerCount")~=1 then return end
-        local layer=m:call("getLayer",0)
+        local layer=mod.checked_layer(m,0,1)
         local lid=identity(layer)
-        if not lid or layer:call("get_MotionBankID")~=0 then return end
+        if not lid or layer:call("get_MotionBankID")~=0 or not live(layer) then return end
         local motion=layer:call("get_MotionID")
         if motion~=0 and motion~=1 and motion~=2 then return end
-        if not live(m) or m:call("getLayerCount")~=1 or not live(layer) then return end
+        if not live(m) or m:call("getLayerCount")~=1 or not live(m) or not live(layer)
+            or not live(arm) or not live(asset) or not model.motion_current(id,key) then return end
         return key.."/"..mid.."/"..lid,layer,motion,arm,key
     end
     local function request(id,key,from,to)
@@ -47,6 +48,11 @@ do
         local currentArm,currentMount=model.motion_target(id,switched)
         if currentMount~=mount or not live(currentArm) or not live(arm) or not mod.same(currentArm,arm)
             or not live(layer) then return false end
+        -- The last lookup may have selected another layer or provider.
+        local checkKey,checkLayer,checkMotion=read(id)
+        if checkKey~=key or checkMotion~=from or not live(layer) or not live(checkLayer)
+            or not mod.same(layer,checkLayer) or not mod.input_weapon_is_current(mod.cache.hunter)
+            or not live(arm) or not live(layer) or not model.motion_current(id,mount) then return false end
         if layer:call("changeMotion(System.UInt32, System.UInt32, System.Single)",0,to,0.0)==false then return false end
         state.plays=state.plays+1
         return true

@@ -55,6 +55,76 @@ def source(name):
     return file.read_text("utf8")
 
 
+def guarded_lookup(body, fn, following, guard, expected):
+    """Guard every managed receiver in the two fixed CB07 attachment walks.
+
+    One getter can retire its own receiver before the next getter. Restrict
+    rewriting to the audited functions. A new access requires another review.
+    """
+    start = body.index("    local function " + fn + "(")
+    raw = body[start:body.index("    local function " + following + "(", start)]
+    guarded, count = re.subn(r"(?<![.\w])(\w+)(?=:(?:get_field|call)\()", r"checked_object(\1)", raw)
+    assert count == expected and guarded.count("checked_object(") == raw.count(":call(") + raw.count(":get_field(")
+    helper = ("    local function checked_object(obj)\n"
+              f'        if not {guard}(obj) then error("expired bracer reference") end\n'
+              "        return obj\n    end\n")
+    return raw, helper + guarded
+
+
+def player_model(body):
+    """Reuse the verified CB07 resolver. Keep the legacy build byte-identical."""
+    def section(start, end):
+        pos = body.index(start)
+        return body[pos:body.index(end, pos)]
+
+    sync = "    function api.sync(now,s)"
+    return cb.edit(body, [
+        (section("    function api.claim(", "    local function owner("), source("player/claims")),
+        ("local function owner(p)", "local function owner(p,releasing)"),
+        ("or (claims[p.id] and next(claims[p.id]))", "or claimed(p.id,releasing)"),
+        ("        local ok,v=pcall(o.call,o,k)",
+         "        if not live(o) then return end\n        local ok,v=pcall(o.call,o,k)"),
+        ('if typ then return o:call("getComponent(System.Type)",typ) end',
+         'if typ and live(o) then return o:call("getComponent(System.Type)",typ) end'),
+        guarded_lookup(body, "resolve", "change", "live", 25),
+        (section("    local function change(", "    local function stop(reason)"), source("player/mount_write")),
+        ("if lease and lease.key~=b.key then", "if lease and (lease.revoked or lease.key~=b.key) then"),
+        ('                    stop("write_rejected");blocked=true;return',
+         '                    if pending.revoked or owner(p) then stop("external");return end\n'
+         '                    stop("write_rejected");blocked=true;return'),
+        (sync, source("player/mount") + sync),
+    ])
+
+
+def player_effects(body):
+    """Validate at the final slot/container access, after intervening getters."""
+    return cb.edit(body, [
+        guarded_lookup(body, "source", "vector", "valid", 22),
+        ('if not valid(list) or list:call("get_Count")~=1 then',
+         'if not valid(list) or list:call("get_Count")~=1 or not valid(list) then'),
+        ('if owned(unit) then return unit.container:call("killAll()")',
+         'if owned(unit) and valid(unit.container,containerType) and id(unit.container)==unit.id '
+         'then return unit.container:call("killAll()")'),
+        ('assert(el:call("getResourcesCount")==1,"missing resource slot")',
+         'assert(el:call("getResourcesCount")==1 and valid(el,elementType) '
+         'and valid(res.holder,holderType),"missing resource slot")'),
+        ('assert(el:call("getResourcesCount")==1,"invalid resource count")',
+         'assert(valid(el,elementType) and el:call("getResourcesCount")==1 and valid(el,elementType),"invalid resource count")'),
+        ('assert(el:call("getResourcesCount")==1,"resource slot changed")',
+         'assert(valid(el,elementType) and el:call("getResourcesCount")==1 and valid(el,elementType),"resource slot changed")'),
+        ('            st.requests=st.requests+1',
+         '            local fresh=source(cb,s)\n'
+         '            assert(fresh and fresh.key==s.key and session==s and valid(unit.list)\n'
+         '                and valid(unit.element,elementType) and valid(fresh.body,"via.GameObject")\n'
+         '                and valid(fresh.provider,"via.effect.script.EPVStandard"),"lost effect owner")\n'
+         '            live=fresh\n            st.requests=st.requests+1'),
+        ('        local count=c:call("getEffectNum")',
+         '        assert(valid(c,containerType) and id(c)==s.loop.id,"lost loop")\n'
+         '        local count=c:call("getEffectNum")\n'
+         '        assert(valid(c,containerType) and id(c)==s.loop.id,"lost loop after count")'),
+    ])
+
+
 def host():
     if cb.sha(source(NATIVE).encode("utf8")) != NATIVE_SHA:
         raise ValueError("The read-only Ascendance 1.15 adapter has changed")
@@ -68,11 +138,12 @@ def host():
             body = cb.edit(body, [("        dodge_delay_scope=1,",
                                   "        dodge_delay_scope=1,player_dodge_scope=3,")])
         if name == "native2/bracer_model":
-            anchor = "    function api.sync(now,s)"
-            body = cb.edit(body, [(anchor, source("player/mount") + anchor)])
+            body = player_model(body)
         if name == "native2/gauntlet_animation":
             anchor = "    function api.select(id)"
             body = cb.edit(body, [(anchor, source("player/rebind") + anchor)])
+        if name == "boost/wp09_fx115":
+            body = player_effects(body)
         if name == "core/boost_audio":
             start, end = body.index("        pursuit={user="), body.index("        gauntlet={")
             body = body[:start] + body[end:]
@@ -127,8 +198,10 @@ def draw_driver(text):
     edits = [
         (entry, source("player/wp09_draw") + "\n" + entry + "        if mod.driver115.requesting then return end\n"),
         ("    function boost.request(args,storage,method)\n",
-         "    function boost.request(args,storage,method)\n        if mod.driver115.requesting then return end\n"),
-        (blocked, blocked + '            mod.driver115.cancel_draw("disabled")\n'),
+         "    function boost.request(args,storage,method)\n"
+         "        if mod.driver115.requesting or not mod.driver115.bound() then return end\n"),
+        (blocked, "            or not mod.driver115.bound()\n"
+         + blocked + '            mod.driver115.cancel_draw("disabled")\n'),
         ("        local driver_edge=fresh_driver and not held and not boost.input_on(input,api.boost_dodge)",
          "        local driver_edge=fresh_driver and not mod.driver115.drawing and not held and not boost.input_on(input,api.boost_dodge)"),
         (claim, claim +
@@ -149,6 +222,10 @@ def draw_driver(text):
          "local i={driver_serial=b.driver_serial,driver_generation=b.driver_generation,chord=-b.serial,"),
         ("            ticket.driver_restart=true\n",
          "            ticket.driver_restart=true\n            ticket.driver_generation=input.driver_generation\n"),
+        ("    function driver.tag(ticket,input)\n",
+         "    function driver.tag(ticket,input)\n        ticket.wb14_generation=mod.wb14.stats.player.generation\n"),
+        ("cancelling=cancelling,boost_serial=boost.state.serial,stowed=stowed,",
+         "cancelling=cancelling,boost_serial=boost.state.serial,stowed=stowed,wb14_generation=mod.wb14.stats.player.generation,"),
         ("        if ticket.boost_paid then return true end\n",
          "        if ticket.boost_paid then return true end\n"
          "        if not mod.driver115.can_settle(ticket) then return false end\n"),
@@ -171,9 +248,14 @@ def charge_blade(data):
     new = cb.edit(old, [
         ("mod.wb14=_G.WB14_HOST\n",
          "mod.wb14=_G.WB14_HOST\n"
-         'assert(mod.wb14 and mod.wb14.checked_layer and mod.wb14.checked_item and mod.wb14.VERSION=="'
+         'assert(mod.wb14 and mod.wb14.checked_layer and mod.wb14.checked_item and mod.wb14.player_attached '
+         'and mod.wb14.input_weapon_is_current and mod.wb14.VERSION=="'
          + VERSION + '","WB14 L0 player mismatch")\n'
          "mod.player_version=mod.wb14.VERSION\n"),
+        ('and host.active_plugin.engine==mod and same(h,mod.cache.hunter)',
+         'and host.active_plugin.engine==mod and same(h,mod.cache.hunter) and host.input_weapon_is_current(h)'),
+        ('    function driver.key_owner(s)\n        if not s.g_restart then return true end',
+         '    function driver.key_owner(s)\n        if not s.g_restart then return mod.wb14.player_attached(s.hunter) end'),
         # Keep the energy dial and phials. Remove even the inactive old main
         # gauge and its sprite loader, including during editing and warmup.
         (section('        for _,name in ipairs({"frame","core_cool"', "        hud.loading={files=files,bank={},fonts={}}"),
