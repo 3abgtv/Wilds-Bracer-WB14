@@ -27,10 +27,10 @@ FONTS_DIR = ASSETS_DIR / "fonts"
 NATIVE_SHARED_DIR = ASSETS_DIR / "native_shared"
 
 VERSION = "1.2.2"
-L0_VERSION = "2.0.0-alpha.1"
+L0_VERSION = "2.0.0-alpha.2"
 # Only the original three modules use the 1.x SDK and the old package builder.
 SDK_VERSION = "1.0.0"
-L0_SDK_VERSION = "2.0.0-alpha.1"
+L0_SDK_VERSION = "2.0.0-alpha.2"
 LEGACY_KEYS = frozenset(("wp03", "wp09", "wp10"))
 
 
@@ -355,7 +355,7 @@ def build_l0(out: Path) -> Path:
         "core/command_result.lua", "core/input.lua", "ui/locales.lua",
         "native2/host.lua", "../tools/wp03_ascendance_115.lua",
         "native2/ability.lua", "native2/gauntlet_animation.lua",
-        "native2/sdk.lua",
+        "native2/boost.lua", "native2/sdk.lua",
     )
     parts = [
         f"-- WB14 L0 {L0_VERSION} (observation only)",

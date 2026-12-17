@@ -6,7 +6,7 @@
 
 | 场景 | 入口与版本 |
 |---|---|
-| 新增武器 | `build.py --l0`，运行时 `mod.SDK_VERSION` 对应 `L0_SDK_VERSION = "2.0.0-alpha.1"`。预发布清单要求精确匹配。 |
+| 新增武器 | `build.py --l0`，运行时 `mod.SDK_VERSION` 对应 `L0_SDK_VERSION = "2.0.0-alpha.2"`。预发布清单要求精确匹配。 |
 | 旧兼容回归 | `bench/wb.py existing l0` 仅覆盖 wp09、wp10 的 1.x 路径，原 `SDK_VERSION = "1.0.0"`。 |
 | 太刀 | 仅 `tests/check_l0_alpha.py` 验证 1.15 观察接口。旧太刀不作为回归替代。 |
 

@@ -1,7 +1,11 @@
 -- @KEY@ / @SLUG@. The host passes a fresh sample and per-weapon diagnostic state.
 return function(state,sample)
+    state.frame_index=sample.frame_index
+    state.epoch=sample.epoch
+    state.serial=sample.serial
     state.gauge=sample.gauge
     state.condition=sample.condition
+    if sample.request then state.last_request=sample.request end
     if sample.boost_pressed then
         state.presses=(state.presses or 0)+1
     end

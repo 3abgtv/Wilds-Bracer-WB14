@@ -58,6 +58,7 @@ def check_observer():
     path = directory/f"{key}.json"
     meta = json.loads(path.read_text("utf8"))
     for field,value,reason in [("sdk","1.0.0","Incompatible observer SDK"),
+                               ("sdk","2.0.0-alpha.1","Incompatible observer SDK"),
                                ("sdk","2.99.0","Incompatible observer SDK"),
                                ("hud","D2D","requires GUI025000"),
                                ("bracer_animation",1,"boolean bracer_animation"),
@@ -108,7 +109,7 @@ with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
     for name in ("build.py","test_wb14.py","tools/port_ref_weapons.py","tools/test_p0.py",
                  "tools/build_motbank.py","tools/wp03_ascendance_115.lua","tests/check_l0_alpha.py",
-                 "tests/l0_observer.lua","tests/native2.lua","bench/existing.py"):
+                 "tests/l0_observer.lua","tests/l0_boost.lua","tests/native2.lua","bench/existing.py"):
         (work/name).parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(root/name,work/name)
     for folder,pattern in (("docs","wp??.md"),("tests","wp??.lua")):

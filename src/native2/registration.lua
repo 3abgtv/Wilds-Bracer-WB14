@@ -13,6 +13,7 @@ do
         native.observe(now)
         local p=mod.active_plugin
         local latest=mod.stats.native2.latest
+        if native.track then native.track(latest) end
         if not (mod.cfg.enabled and p and latest and latest.weapon==p.id and latest.state=="observed") then
             animation.select(nil)
         elseif not (mod.boost.in_tent or mod.boost.paused or mod.boost.is_active())

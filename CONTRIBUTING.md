@@ -1,6 +1,6 @@
 # 参与 WB14 开发
 
-**新武器使用 L0 观察 SDK 2.0.0-alpha.1。** 在本 SDK 合入 main 前，从 `OranImp/Wilds-Bracer-WB14:feat/l0-native-v2` 派生功能分支，向该分支提 Draft。主线包含本 SDK 后改用最新 main。使用同一检出的 `bench/` 工具，确认存在 `src/native2/sdk.lua`。历史 bench 分支提供的是 SDK 1.x 工具。
+**新武器使用 L0 观察 SDK 2.0.0-alpha.2。** 在本 SDK 合入 main 前，从 `OranImp/Wilds-Bracer-WB14:feat/l0-native-v2` 派生功能分支，向该分支提 Draft。主线包含本 SDK 后改用最新 main。使用同一检出的 `bench/` 工具，确认存在 `src/native2/sdk.lua`。历史 bench 分支提供的是 SDK 1.x 工具。
 
 `main` 受保护，须通过 PR、至少一人批准、`regression` 检查、与主线同步并解决对话后才能合并。禁止强推或删除主线。
 

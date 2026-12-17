@@ -31,6 +31,8 @@ python -B bench/wb.py check wp00
 | `tests/wp00.lua` | 模拟键鼠、手柄及原生状态变化。补充武器特有的正反例、长按、打断和拒绝分支。 |
 | `docs/wp00.md` | 记录证据、基线、限制、验收和回滚。 |
 
+已有 alpha.1 观察器请将清单的 `sdk` 更新为 `2.0.0-alpha.2`，检查回调是否能在观察中断后重新初始化，再运行 `check wpNN`。可用 `sample.frame_index` 和 `sample.epoch` 判断连续性。`sample.serial` 为空时请放弃依赖本次激活序号的判定。
+
 `new` 拒绝重名文件和已占用槽位。无须改动公共构建器或测试分派。已有 1.x 贡献请参阅[迁移表](CONTRACT.md#从-sdk-1x-迁移)，保留动作研究和实测记录。
 
 ## 3. 验证实际打包入口
@@ -45,7 +47,7 @@ python -B build.py --l0
 
 - `check` 解开临时生成的 L0 包，在 Lua 5.1 和 5.4 执行同一份 autorun 脚本，验证武器归属、接口版本、输入隔离、无额外结算、能力缺失、暂停、帐篷、切到操虫棍、切回和卸载。插件用例可用 `p.observation`、`ability`、`keyState`、`padState`、`tick(n,dt)`。只改模拟输入和能力，不能改真实储备。
 - `audit` 检查所有清单和候选用例。只加入旧注册表、孤立模块、错误版本、旧 HUD 或旧 API 均应失败。CI 的负向测试会打印预期的 `PASS rejected`。
-- 构建结果为 `dist/WB14-L0-2.0.0-alpha.1.zip`，只有 modinfo 和统一观察脚本，不需要旧包素材。勿使用旧独立武器构建命令验证新增插件。已有武器兼容测试见 [EXISTING](EXISTING.md)。
+- 构建结果为 `dist/WB14-L0-2.0.0-alpha.2.zip`，只有 modinfo 和统一观察脚本，不需要旧包素材。勿使用旧独立武器构建命令验证新增插件。已有武器兼容测试见 [EXISTING](EXISTING.md)。
 
 ## 4. 提交和验收
 

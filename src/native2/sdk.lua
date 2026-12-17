@@ -23,18 +23,19 @@ do
         function p.on_tick(m,now)
             if not p.ready or m.active_plugin~=p then return end
             local row=m.stats.native2.latest
-            if not m.cfg.enabled or m.boost.paused or m.boost.in_tent or m.input.is_ui_open() or m.hotkey.capture
-                or not row or row.state~="observed" or row.weapon~=id then
+            if not row or row.frame_index~=m.frame.index or row.weapon~=id then
                 if p.observation then clear() end
                 return
             end
-            if not p.observation then
+            if not p.observation or not row.continuous then
                 p.observation={}
                 stats[id]=p.observation
             end
             -- Do not pass the live host, its sample table, SDK objects or input queues.
             local edge=m.input.edge
             local sample={weapon=id,time=now,gauge=row.gauge,condition=row.condition,
+                frame_index=row.frame_index,epoch=row.epoch,continuous=row.continuous,
+                active=row.active,serial=row.serial,transition=row.transition,request=row.request,
                 hud_mode=row.hud_mode,boost_pressed=edge.boost==true or edge.pad_boost==true,
                 driver_pressed=edge.driver==true or edge.pad_driver==true or edge.kbm_chord==true,
                 dodge_pressed=edge.dodge==true,action_seq=m.input.action_seq}

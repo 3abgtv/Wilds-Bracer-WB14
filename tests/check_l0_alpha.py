@@ -34,6 +34,7 @@ def run():
     assert marker and mocks["MOCK_HEADER"].count("local wpType=10") == 1
     fixture = (ROOT / "tests/l0_observer.lua").read_text("utf8")
     cases = (ROOT / "tests/native2.lua").read_text("utf8")
+    boost = (ROOT / "tests/l0_boost.lua").read_text("utf8")
     for lib in (lua51, lua54):
         # Any existing standalone (including a newly contributed weapon) wins.
         for slot in range(14):
@@ -45,11 +46,13 @@ def run():
         for first in (3, 9, 10):
             rt = runtime(lib)
             header = mocks["MOCK_HEADER"].replace("local wpType=10", f"local wpType={first}")
+            runtime(lib).execute("\n".join([header,"local mod=(function()",main,"end)()",tick,boost]),
+                                 name="@l0_boost.lua")
             rt.execute("\n".join([header, "local mod=(function()", main, "end)()", tick, fixture,
                                   cases, "resetCb();tick(2);assert(not mod.alive and not mod.stats.ready)",
                                   "assert(not mod.stats.native2.latest and mod.stats.errors==0)"]),
                        name="@l0_alpha.lua")
-            print("PASS", rt.lua_implementation, "initial weapon", first)
+            print("PASS", rt.lua_implementation, "observation + boost lifecycle, initial weapon", first)
     print("WB14 L0", build.L0_VERSION, build.sha256(package))
 
 

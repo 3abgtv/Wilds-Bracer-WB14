@@ -8,11 +8,8 @@ do
 
     function boost.enter() end
     function boost.leave() end
-    function boost.is_active()
-        local row=mod.stats.native2.latest
-        return row~=nil and row.condition==1
-    end
     function boost.on_weapon_clear()
+        boost.invalidate("weapon_clear")
         mod.native2.teardown()
         mod.input.clear()
         mod.input.last_action_short=nil

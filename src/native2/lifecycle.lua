@@ -16,12 +16,18 @@ do
     end
     local function draw()
         local zh=mod.cfg.language=="zh"
-        imgui.text(zh and "只读观察，按键配置仅用于记录输入" or "Read only. Bindings identify input events only.")
+        imgui.text(zh and "原生增幅只读，太刀保持 1.15 原生输入" or "Read only. Long Sword retains native 1.15 controls.")
         if imgui.button(zh and "English" or "中文") then
             mod.cfg.language=zh and "en" or "zh"
             mod.save_config()
         end
         mod.native2.draw()
+        local b=mod.stats.boost
+        imgui.text((zh and "观察帧 / 上次确认的激活序号  " or "Update / last confirmed activation  ")
+            ..mod.frame.index.." / "..tostring(b.last_activation or "-"))
+        if b.last_request and mod.active_plugin and b.last_request.weapon==mod.active_plugin.id then
+            imgui.text((zh and "上次请求  " or "Last request  ")..b.last_request.kind.." / "..b.last_request.result)
+        end
         if mod.hotkey.draw(mod.UI[mod.cfg.language]) then mod.save_config() end
     end
     local function render()
@@ -45,7 +51,8 @@ do
     end
     local function sample()
         local now=os.clock()
-        if not mod.sync_player() then return end
+        mod.frame.begin(now)
+        if not mod.sync_player() then mod.boost.invalidate("no_player");return end
         mod.boost.observe_pause()
         mod.input.update()
         mod.native2.tick(now)

@@ -58,7 +58,7 @@ do
         local gui=obj and typ and obj:call("getComponent",typ)
         return scalar(gui,"_DisplayedMode")
     end
-    local function read(h,wp)
+    local function read(h,wp,cached)
         local s=h:call("get_HunterStatus")
         local a=get(s,"_AscendanceBoostAbility")
         local row={hunter=identity(h),weapon=wp,status=identity(s),ability=identity(a)}
@@ -68,28 +68,40 @@ do
         row.condition=scalar(a,"_BoostCondition")
         row.disabled=scalar(a,"_IsDisabled")
         row.interval=scalar(a,"_BoostIntervalTime")
-        row.timer_present=get(a,"_BoostTimer")~=nil
-        row.timer_stopped=scalar(a,"_IsStopTimerDecrease")
-        row.hit_count=scalar(a,"_AcceptedHitCount")
-        row.last_gain=scalar(a,"_LastHitGain")
         row.trigger=scalar(a,"_BoostTriggerInputCheck")
-        row.sub=scalar(a,"_BoostActionSub")
-        row.gauntlet=identity(get(a,"_GauntletObject"))
-        row.effect=identity(get(a,"_BoostGauntletEffectContainer"))
-        local param=get(a,"_Param")
-        row.param=identity(param)
-        row.parameters=params(param)
-        if not mod.valid(row.gauge) or not mod.valid(row.condition) then row.state="incomplete"
+        row.decided=scalar(a,"_BoostInputDecidedTimer")
+        row.executed=scalar(a,"_IsExecutedBoostOnInAction")
+        if not mod.valid(row.gauge) or not mod.valid(row.condition)
+            or type(row.disabled)~="boolean" then row.state="incomplete"
         elseif row.disabled then row.state="disabled"
         else row.state="observed" end
+        -- Only presentation, extra diagnostics and parameters may be sampled slowly.
+        if cached and row.ability and row.ability==cached.ability and row.hunter==cached.hunter
+            and row.status==cached.status and row.state==cached.state and row.condition==cached.condition then
+            row.timer_present=cached.timer_present;row.timer_stopped=cached.timer_stopped
+            row.hit_count=cached.hit_count;row.last_gain=cached.last_gain;row.sub=cached.sub
+            row.gauntlet=cached.gauntlet;row.effect=cached.effect
+            row.param=cached.param;row.parameters=cached.parameters
+        else
+            row.timer_present=get(a,"_BoostTimer")~=nil
+            row.timer_stopped=scalar(a,"_IsStopTimerDecrease")
+            row.hit_count=scalar(a,"_AcceptedHitCount")
+            row.last_gain=scalar(a,"_LastHitGain")
+            row.sub=scalar(a,"_BoostActionSub")
+            row.gauntlet=identity(get(a,"_GauntletObject"))
+            row.effect=identity(get(a,"_BoostGauntletEffectContainer"))
+            local param=get(a,"_Param")
+            row.param=identity(param)
+            row.parameters=params(param)
+        end
         return row
     end
-    function native.read()
+    function native.read(cached)
         local h=mod.cache and mod.cache.hunter
         if not (mod.alive and h and mod.active_plugin and mod.input_weapon_is_current(h)) then
             return {state="unbound"}
         end
-        local ok,row=pcall(read,h,mod.active_plugin.id)
+        local ok,row=pcall(read,h,mod.active_plugin.id,cached)
         if ok then return row end
         stats.errors=stats.errors+1
         return {state="read_failed",error=tostring(row)}
@@ -112,10 +124,11 @@ do
         local input=mod.input.edge or {}
         local edge=input.driver and "driver" or input.kbm_chord and "kbm_chord" or input.boost and "boost"
             or input.pad_driver and "pad_driver" or input.pad_boost and "pad_boost" or nil
-        if not edge and now<nextRead and stats.latest and stats.latest.weapon==mod.active_plugin.id then return end
-        nextRead=now+.2
         local prev=stats.latest
-        local row=native.read()
+        local cached=not edge and now<nextRead and prev and prev.weapon==mod.active_plugin.id and prev
+        if cached and not native.track then return end
+        if not cached then nextRead=now+.2 end
+        local row=native.read(cached)
         if row.ability and not stats.methods then
             stats.methods={}
             for _,name in ipairs({"app.AscendanceLongSword.cHunterBoostAbility","ace.TIMER",
@@ -125,7 +138,7 @@ do
                 stats.methods[name]=ok and value or "unavailable"
             end
         end
-        if now>=nextHud or not prev or prev.condition~=row.condition then
+        if now>=nextHud or not prev or prev.condition~=row.condition or prev.ability~=row.ability then
             nextHud=now+1
             if sdk.get_native_singleton and sdk.call_native_func then
                 local ok,value=pcall(hud_mode)
