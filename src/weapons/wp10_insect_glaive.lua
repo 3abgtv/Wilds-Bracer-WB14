@@ -288,13 +288,19 @@ return function(mod)
         scan_actions(mod.cache.action_ctrl)
     end
 
-    function p.on_teardown(m,reason)
-        if p.cancel_draw then p.cancel_draw("swap") end
+    local function clear_action(reason)
+        if p.cancel_draw then p.cancel_draw(reason) end
         p.state.driver_input=nil
         restore_speed()
-        clear_handling()
-        if mod.motion_player then mod.motion_player.stop(reason or "teardown",false) end
+        if mod.motion_player then mod.motion_player.stop(reason,false) end
         p.state.stage=nil;p.state.mot_id=nil;p.state.carrier_action=nil;p.state.preview_id=nil
+    end
+    function p.on_controller_change()
+        clear_action("controller_changed")
+    end
+    function p.on_teardown(m,reason)
+        clear_action(reason or "teardown")
+        clear_handling()
         p.bank_part=nil
         p.ready=false
     end

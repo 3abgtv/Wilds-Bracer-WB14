@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 from bench.existing import literals, lua51, lua54, runtime
 from tools import build_player as player
 from tools import build_cb07 as cb
-from check_cb07 import fixture
+from check_cb07 import effects, fixture
 
 
 def read(name):
@@ -27,7 +27,7 @@ STUB = MOCK["HOSTED_ENGINE_STUB"].split('package.loaded["wb14.wp09_engine"] = ',
 assert "wp03" not in STUB
 STUB = ('local e=' + STUB + '\ne.wb14=_G.WB14_HOST;e.player_version=e.wb14.VERSION\n'
         'local function no()return false end\n'
-        'e.driver115={key_confirm=no,begin_draw=no,step_draw=no,cancel_draw=no,can_settle=no};return e')
+        'e.driver115={key_confirm=no,begin_draw=no,step_draw=no,cancel_draw=no,can_settle=no,controller_changed=no};return e')
 BOOT, SEP, _ = fixture("setup.lua").partition("local function observer()")
 assert SEP
 MODEL, SEP, CASES = fixture("model.lua").partition("-- MODEL CASES")
@@ -133,7 +133,8 @@ def player_cases(lib, host, engine):
         case(lib, host, engine, 10, mode, read("gesture"), BOOT)
         total += 1
     for mode in ("normal own switch native refuse restore_fail late declared visible alien dead lost_parent layers "
-                 "no_clip foreign_clip shrink reject_clip swap takeover expired replaced restart interrupt last_claim").split():
+                 "no_clip foreign_clip shrink reject_clip swap takeover expired replaced restart interrupt last_claim "
+                 "dead_has_motion dead_in_layer revoke_motion").split():
         case(lib, host, engine, 10, mode, MODEL + read("animation"))
         total += 1
     for mode in ("list array bindings audio_bank audio_template audio_row audio_live audio_dead audio_foreign").split():
@@ -149,6 +150,40 @@ def player_cases(lib, host, engine):
         case(lib, host, engine, 10, mode, read("safety"))
         total += 1
     print("PASS", runtime(lib).lua_implementation, total, "player cases", "packaged engine" if engine else "host bridge")
+
+
+def handoff_cases(lib, host, engine):
+    if engine:
+        # The original rc.2 host lacks the new reference checks. Reject this
+        # combination before installing any callback, even with a matching tag.
+        rt = runtime(lib)
+        rt.globals().sidecar = rt.execute("return function()\n" + engine + "\nend")
+        rt.globals().old_version = player.VERSION
+        rt.execute("""
+            WB14_HOST={VERSION=old_version, checked_layer=function()end,
+                checked_item=function()end, input_weapon_is_current=function()return true end}
+            local ok,err=pcall(sidecar)
+            assert(not ok and tostring(err):find("WB14 L0 player mismatch",1,true))
+        """)
+        print("PASS", rt.lua_implementation, "packaged engine rejects pre-handoff host")
+    modes = ("foreign_claim legacy_claim foreign_mid_release transient_claim repeat_claim read_dies "
+             "invalid_layer late_dead late_switch late_claim controller teardown_redirect teardown_abort "
+             "ctrl_during_read paused_unreadable tent_unknown during_activation cycle unknown_bridge "
+             "stale_callback nested_sync cleanup_throw activate_throw damage_throw "
+             "controller_ig controller_cb controller_ls invalid_claim activate_reject rollback_throw "
+             "expired_arm expired_ability expired_slinger").split()
+    if engine:
+        modes.append("stale_ticket")
+    for mode in modes:
+        case(lib, host, engine, 10, mode, MODEL + read("handoff"))
+    if not engine:
+        # Replay every CB07 effect test against the exact guarded block in the
+        # player, then inject failures that the standalone source cannot handle.
+        block = player.player_effects(player.source("boost/wp09_fx115"))
+        assert host.count(block) == 1
+        effects(lib, block, ("fx_list", "fx_slot_set", "fx_slot_get", "fx_container", "fx_slot_changed",
+                             "fx_provider", "fx_takeover", "fx_count", "fx_ability"))
+    print("PASS", runtime(lib).lua_implementation, len(modes), "handoff cases", "packaged engine" if engine else "host bridge")
 
 
 def integration(path, original):
@@ -173,6 +208,7 @@ def integration(path, original):
         print("PASS reproducible player and HUD02 update", manifest["packages"])
         replay(lua54, player.host().decode(), engine)
         player_cases(lua54, player.host().decode(), engine)
+        handoff_cases(lua54, player.host().decode(), engine)
         return manifest
 
 
@@ -192,7 +228,7 @@ def invalid_inputs():
 
 
 def mismatched_engines(lib):
-    for owner in ("missing", "stale", "foreign", "incomplete"):
+    for owner in ("missing", "stale", "foreign", "incomplete", "before_handoff"):
         injected = """
             local ownedEngine={cfg={},boost={},alive=true,shutdown=function()shutdowns=shutdowns+1 end}
             shutdowns=0
@@ -203,6 +239,10 @@ def mismatched_engines(lib):
                 if player_case=="incomplete" then
                     ownedEngine.player_version=ownedEngine.wb14.VERSION
                     ownedEngine.driver115={key_confirm=function()return true end}
+                elseif player_case=="before_handoff" then
+                    ownedEngine.player_version=ownedEngine.wb14.VERSION
+                    local function no() return false end
+                    ownedEngine.driver115={key_confirm=no,begin_draw=no,step_draw=no,cancel_draw=no,can_settle=no}
                 end
                 return ownedEngine
             end
@@ -211,14 +251,14 @@ def mismatched_engines(lib):
             tick(20,.1)
             assert(mod.alive and not mod.active_plugin and not mod.boost.current())
             assert(mod.weapon_host.stats.load_errors==1 and not mod.weapons[9].engine)
-            local discarded=player_case=="stale" or player_case=="incomplete"
+            local discarded=player_case=="stale" or player_case=="incomplete" or player_case=="before_handoff"
             assert(shutdowns==(discarded and 1 or 0))
             assert(ownedEngine.alive==not discarded and _G.WB14_HOST==nil)
             wpType=3;tick(3,.016)
             assert(mod.active_plugin.id=="wp03" and mod.active_plugin.external_hud)
             wpType=10;tick(3,.016);assert(mod.active_plugin.id=="wp10")
         """, "", injected)
-    print("PASS", runtime(lib).lua_implementation, "missing, stale, foreign and incomplete sidecars")
+    print("PASS", runtime(lib).lua_implementation, "missing, stale, foreign, incomplete and pre-handoff sidecars")
 
 
 def release_check(path, manifest, template):
@@ -234,6 +274,7 @@ def release_check(path, manifest, template):
         engine = scripts[cb.CB].decode()
         replay(lua54, scripts[cb.MAIN].decode(), engine)
         player_cases(lua54, scripts[cb.MAIN].decode(), engine)
+        handoff_cases(lua54, scripts[cb.MAIN].decode(), engine)
     if template:
         with tempfile.TemporaryDirectory() as tmp:
             output = player.make(path, out=Path(tmp), template=template)
@@ -260,6 +301,7 @@ if __name__ == "__main__":
         mismatched_engines(lib)
         replay(lib, player.host().decode(), None)
         player_cases(lib, player.host().decode(), None)
+        handoff_cases(lib, player.host().decode(), None)
     verified = integration(args.hud02, args.ascendance) if args.hud02 else None
     if args.release:
         release_check(args.release, verified, args.hud_template)

@@ -185,10 +185,15 @@ local function stow(flag)
 end
 stow(false)
 local saved=hunterObj.call
-local controller={call=function(_,name)
+-- Keep this test's action controller stable. The replacement case has a
+-- separate probe, independent of the existing neutral input assertions.
+local controller=ctrlObj
+local baseController=controller.call
+function controller:call(name,...)
     if name=="get_CurrentActionID" then return {_Category=o.current_state.category,_Index=o.current_state.index} end
     if name=="get_CurrentAction" then return action end
-end}
+    return baseController(self,name,...)
+end
 function hunterObj:call(k,...)
     if k=="get_BaseActionController" then return controller end
     if k=="get_IsInLifeArea" or k=="get_IsInBaseCamp" or k=="isDisabledWpAction" then return blocked end

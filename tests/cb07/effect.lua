@@ -1,7 +1,7 @@
 -- No native engine calls. Fail if code touches a retired object or an empty slot.
 local now,nextid=10,400
 local plays,kills,writes,reads,unsafe=0,0,0,0,0
-local current,foreign,first_container
+local current,foreign,first_container,retiring,last_slot
 os.clock=function()return now end
 local function check(v)
     if not v then unsafe=unsafe+1;error("unsafe operation") end
@@ -18,7 +18,13 @@ local function obj(kind,fields)
         if name==".ctor()" then check(self.owned);return end
         if name=="setResourcesCount(System.UInt64)" then
             check(self.owned and a==1);self.count=scenario=="slot" and 0 or 1;return
-        elseif name=="getResourcesCount" then return self.count
+        elseif name=="getResourcesCount" then
+            self.readcount=(self.readcount or 0)+1
+            if self.readcount==4 and last_slot then last_slot() end
+            if (scenario=="fx_slot_set" and self.readcount==1)
+                or (scenario=="fx_slot_changed" and self.readcount==2)
+                or (scenario=="fx_slot_get" and self.readcount==3) then self.dead=true end
+            return self.count
         elseif name=="setResources(System.UInt64, via.effect.EffectResourceHolder)" then
             check(self.owned and a==0 and self.count==1);self.resource=b;writes=writes+1
             if scenario=="shrink" then self.count=0 end
@@ -32,7 +38,9 @@ local function obj(kind,fields)
             end
             return self.resource
         elseif name=="Add" then check(self.owned and not self.item);self.item=a;return
-        elseif name=="get_Count" then return (self.item and scenario~="list") and 1 or 0
+        elseif name=="get_Count" then
+            if scenario=="fx_list" then self.dead=true end
+            return (self.item and scenario~="list") and 1 or 0
         elseif name=="get_Item" then check(self.item and a==0 and scenario~="list");return self.item
         elseif name=="getJointByName(System.String)" then
             if scenario=="missing_joint" and a=="Spine_1" then return end
@@ -57,6 +65,10 @@ local function obj(kind,fields)
             end
             return current
         elseif name=="killAll()" then check(self~=foreign and not self.dead);kills=kills+1;return end
+        if scenario=="fx_container" and retiring and self==current and name=="getEPVDataElement" then
+            self.dead=true
+        end
+        if scenario=="fx_count" and name=="getEffectNum" then self.dead=true end
         if self[name]~=nil then return self[name] end
         error(name)
     end
@@ -98,6 +110,16 @@ local cb={alive=true,cache={hunter=hunter,go=body},flame={},cfg={enabled=true,bo
     bind_enum=function(_,name)check(name=="FollowParent");return 7 end}
 local p={id="wp09",engine=cb}
 local claimed=scenario=="owner"
+if scenario=="fx_provider" then last_slot=function()provider.dead=true end
+elseif scenario=="fx_takeover" then last_slot=function()claimed=true end
+elseif scenario=="fx_ability" then
+    local read=ability.get_field
+    function ability:get_field(k)
+        local value=read(self,k)
+        if k=="_BoostCondition" then self.dead=true end
+        return value
+    end
+end
 local mod={cfg={enabled=true,gauntlet_model=true},stats={},alive=true,weapons={[9]=p},
     active_plugin=p,boost={},cache=cache,typename=function(o)check(not o.dead);return o.kind end,
     valid=function(n)return type(n)=="number" end,address=function(o)check(not o.dead);return o.id end,
@@ -145,7 +167,22 @@ if scenario=="lost_provider" then provider.dead=true end
 if scenario=="stale_serial" then state.serial=2 end
 if scenario=="late_callback" then now=now+1 end
 step(.02)
-if scenario=="body" or scenario=="canonical" or scenario=="copy" then
+if scenario=="fx_container" then
+    assert(plays==2);retiring=true;fx.stop()
+    assert(kills==1 and st.rejects==1)
+elseif scenario=="fx_count" then
+    assert(plays==2 and kills==1 and st.rejects==1 and st.state=="fault" and first_container.dead)
+elseif scenario=="fx_list" or scenario=="fx_slot_set" or scenario=="fx_slot_get"
+    or scenario=="fx_slot_changed" or scenario=="fx_provider" or scenario=="fx_takeover" or scenario=="fx_ability" then
+    assert(plays==0 and st.state=="fault",st.error or st.state)
+    if scenario=="fx_provider" then assert(provider.dead) end
+    if scenario=="fx_takeover" then assert(claimed) end
+    if scenario=="fx_ability" then assert(ability.dead) end
+    if scenario=="fx_slot_changed" then assert(writes==1) end
+    if scenario=="fx_slot_set" then assert(writes==0) end
+    -- Both 001 and 020 are prepared before the first resource readback.
+    if scenario=="fx_slot_get" then assert(writes==2 and reads==0) end
+elseif scenario=="body" or scenario=="canonical" or scenario=="copy" then
     assert(st.state=="playing" and st.plays==1 and st.bursts==1 and plays==2,st.error or st.state)
     assert(st.loop_asset=="001" and st.burst_asset=="020" and st.verified=="020")
     assert(st.gesture and st.frame==25 and st.copied_holder==(scenario=="copy"))

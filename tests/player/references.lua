@@ -1,6 +1,9 @@
 -- Supply the validity, count and attachment APIs the player requires.
 -- The older harness has no notion of HUD instance identity.
 local layerCount,layerReads=1,0
+-- The normal simulated scene is explicitly unpaused. Missing values are unsafe.
+inTentFlag=false
+function pmObj:get_field(k) if k=="_IsCurrentFramePause" then return false end end
 local hudOwner,guiOwner,guiDead,instanceId=nil,nil,false,10000
 local baseMotion,baseGo=motionObj.call,goObj.call
 local motionOwner=goObj
