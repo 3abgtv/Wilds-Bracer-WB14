@@ -27,9 +27,13 @@ assert(not d2dInitCb and not mod.hud and not mod.gauntlet_model and next(hooks)=
 do
 @CASE@
 end
+do
+@DIAGNOSTICS@
+end
 local function check_clear()
     tick(4,.1)
     assert(not p.observation and not mod.stats.observers[p.id],"stale observer")
+    assert(not mod.stats.diagnostics[p.id],"stale diagnostics")
 end
 local function check_resume()
     tick(4,.1)
@@ -58,7 +62,8 @@ check_clear()
 ability._IsDisabled=false
 check_resume()
 status._AscendanceBoostAbility=nil
-check_clear()
+tick(4,.1)
+assert(not p.observation and not mod.stats.observers[p.id],"stale observer")
 status._AscendanceBoostAbility=ability
 check_resume()
 wpType=10

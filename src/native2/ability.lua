@@ -3,10 +3,21 @@ do
     local native={};mod.native2=native
     local stats={samples=0,errors=0,events={}}
     mod.stats.native2=stats
+    local function readable(o)
+        if not o then return false end
+        if type(o)~="userdata" then return true end
+        local ok,valid=pcall(sdk.is_managed_object,o)
+        return ok and valid==true
+    end
+    local function field(o,key)
+        if not readable(o) then return nil,"unreadable" end
+        local ok,value=pcall(function() return o:get_field(key) end)
+        if not ok or (value~=nil and value~=false and not readable(value)) then return nil,"unreadable" end
+        if value==nil then return nil,"nil" end
+        return value,"present"
+    end
     local function get(o,key)
-        if not o then return nil end
-        local ok,value=pcall(o.get_field,o,key)
-        if ok then return value end
+        return (field(o,key))
     end
     local function scalar(o,key)
         local v=get(o,key)
@@ -29,6 +40,7 @@ do
     -- Store only opaque session-local identities in diagnostics.
     local ids,seq={},0
     local function identity(o)
+        if not readable(o) then return nil end
         local key=mod.address(o)
         if key==0 then return nil end
         if not ids[key] then seq=seq+1;ids[key]=seq end
@@ -58,10 +70,46 @@ do
         local gui=obj and typ and obj:call("getComponent",typ)
         return scalar(gui,"_DisplayedMode")
     end
+    -- Survey actual runtime metadata once per status/capability interval. Never
+    -- infer an installation or a stock value from an absent type or nil field.
+    local function status_schema(s)
+        local td=s:get_type_definition()
+        local fields=td:get_fields()
+        if type(fields)~="table" then return end
+        local field="missing"
+        for _,f in ipairs(fields) do
+            if f:get_name()=="_AscendanceBoostAbility" then field="present" end
+        end
+        return #fields,field
+    end
+    local names={hunter="app.cHunterBoostAbility",ascendance="app.AscendanceLongSword.cHunterBoostAbility",
+        boost_on="app.PlayerCommonSubAction.cBoostOn",boost_off="app.PlayerCommonSubAction.cBoostOff",
+        passive="app.PlayerCommonActionComponent.acBoostPassiveTrigger"}
+    local function survey(s)
+        local info={field="unknown",types={}}
+        if readable(s) then
+            local ok,count,field=pcall(status_schema,s)
+            if ok and count then info.field_count=count;info.field=field end
+        end
+        for key,name in pairs(names) do
+            local ok,td=pcall(sdk.find_type_definition,name)
+            info.types[key]=not ok and "unknown" or td and "present" or "missing"
+        end
+        return info
+    end
     local function read(h,wp,cached)
+        if not readable(h) then return {state="unbound"} end
         local s=h:call("get_HunterStatus")
-        local a=get(s,"_AscendanceBoostAbility")
+        if not readable(s) then s=nil end
+        local a,access=field(s,"_AscendanceBoostAbility")
         local row={hunter=identity(h),weapon=wp,status=identity(s),ability=identity(a)}
+        local prev=stats.latest
+        if mod.active_plugin.observer_sdk then
+            row.field_read=access
+            if prev and prev.hunter==row.hunter and prev.status==row.status and prev.ability==row.ability
+                and prev.weapon==wp and prev.capabilities then row.capabilities=prev.capabilities
+            else row.capabilities=survey(s) end
+        end
         if not s then row.state="no_status";return row end
         if not a then row.state="unavailable";return row end
         row.gauge=scalar(a,"_GaugeValue")
@@ -129,6 +177,8 @@ do
         if cached and not native.track then return end
         if not cached then nextRead=now+.2 end
         local row=native.read(cached)
+        -- Sampling a missing capability does not make it a tracked boost frame.
+        if mod.frame then row.sample_index=mod.frame.index end
         if row.ability and not stats.methods then
             stats.methods={}
             for _,name in ipairs({"app.AscendanceLongSword.cHunterBoostAbility","ace.TIMER",
@@ -147,7 +197,8 @@ do
         else row.hud_mode=prev.hud_mode end
         stats.latest=row;stats.samples=stats.samples+1
         if edge or not prev or prev.weapon~=row.weapon or prev.ability~=row.ability
-            or prev.state~=row.state or prev.condition~=row.condition or prev.effect~=row.effect
+            or prev.state~=row.state or prev.field_read~=row.field_read
+            or prev.condition~=row.condition or prev.effect~=row.effect
             or prev.gauntlet~=row.gauntlet or prev.trigger~=row.trigger or prev.hud_mode~=row.hud_mode
             or prev.hit_count~=row.hit_count or not lastEvent or now-lastEvent>=2 then
             remember(now,row,edge)

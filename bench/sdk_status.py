@@ -2,11 +2,13 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 
 # The file format belongs to the observed SDK release. Require a schema review
 # before accepting a newer version, even if that checkout can build it.
-FORMAT = "2.0.0-rc.2"
+FORMAT = "2.0.0-rc.3"
+SUPPORTED = ("2.0.0-rc.2", FORMAT)
 STATES = {"no_status", "unavailable", "read_failed", "incomplete", "disabled", "unbound"}
 BLOCKED = {"paused", "tent", "menu", "disabled", "no_player", "unbound", "weapon_clear"}
 TRANSITIONS = {"idle", "activated", "active", "ended", "attached", "uncertain", "restarted"}
@@ -25,9 +27,117 @@ def number(value):
     return integer(value) or (type(value) is float and math.isfinite(value) and value >= 0)
 
 
-def summarize(data):
+def pose(raw, frame):
+    p = table(raw)
+    if not integer(p.get("frame")) or not 1 <= p["frame"] <= frame or type(p.get("drawn")) is not bool:
+        return None
+    if not p["drawn"]:
+        return {"frame": p["frame"], "drawn": False}
+    keys = ("seq", "bank", "motion", "index", "category")
+    if (not all(integer(p.get(k)) and p[k] <= 2147483647 for k in keys)
+            or not number(p.get("at")) or not isinstance(p.get("action"), str)
+            or not re.fullmatch("[A-Za-z_][A-Za-z0-9_]{0,127}", p["action"])):
+        return None
+    return {k: p[k] for k in ("frame", "drawn", "action", "at", *keys)}
+
+
+def event(raw, frame, mode):
+    raw = table(raw)
+    start, result = raw.get("frame"), raw.get("result")
+    buttons = ("boost", "driver", "dodge")
+    changes = ("different", "same_signature", "multiple_calls", "rewind")
+    if (not integer(start) or not 1 <= start <= frame
+            or result not in (*changes, "gap", "superseded", "pending", "no_change", "incomplete", "sheathed")
+            or any(type(raw.get(k)) is not bool for k in buttons) or not any(raw[k] for k in buttons)):
+        return None
+    out = {k: raw[k] for k in ("frame", "result", *buttons)}
+    for k in ("before", "pressed", "last_old", "after"):
+        if k in raw:
+            out[k] = pose(raw[k], frame)
+            if not out[k]:
+                return None
+    if result == "incomplete":
+        return out if not ("pressed" in out or "before" in out or "after" in out or "last_old" in out) else None
+    if ("pressed" not in out or out["pressed"]["frame"] != start
+            or out["pressed"]["drawn"] != (result != "sheathed")
+            or ("before" in out and (out["before"]["frame"] != start-1 or not out["before"]["drawn"]))):
+        return None
+    if result in changes:
+        delay, calls = raw.get("delay"), raw.get("entry_calls")
+        if (not integer(delay) or delay > 24 or not table(out.get("after")).get("drawn")
+                or not table(out.get("last_old")).get("drawn")
+                or out["after"]["frame"] != start+delay or out["last_old"]["frame"] != start+delay-1
+                or (delay == 0 and (out.get("before") != out["last_old"] or out["pressed"] != out["after"]))
+                or (delay == 1 and out["last_old"] != out["pressed"])
+                or (calls is not None and (mode != "hook" or not integer(calls)))
+                or (result == "same_signature" and calls != 1)
+                or (result == "multiple_calls" and (calls is None or calls < 2))):
+            return None
+        out.update(delay=delay, entry_calls=calls)
+    elif "last_old" in out or "after" in out:
+        return None
+    return out
+
+
+def diagnostics(data, name, row, phase, include_events):
+    if data["version"] != FORMAT:
+        return None
+    view = table(table(data.get("diagnostics")).get(name))
+    frame, mode = view.get("frame_index"), view.get("entry_mode")
+    if (not integer(frame) or frame < 1 or not integer(row.get("sample_index")) or frame != row["sample_index"]
+            or view.get("ability_state") != row.get("state") or mode not in ("hook", "poll", "unavailable")
+            or not integer(view.get("epoch")) or not view["epoch"] or not integer(view.get("edge_count"))
+            or type(view.get("motion_continuous")) is not bool or type(view.get("continuous")) is not bool
+            or (view["motion_continuous"] and not view["continuous"])):
+        return None
+    if row["state"] == "observed":
+        if (phase not in TRANSITIONS or phase != row.get("transition") or not integer(row.get("frame_index"))
+                or row["frame_index"] != frame or not number(row.get("gauge"))):
+            return None
+    elif row["state"] not in ("unavailable", "no_status") or row["state"] != phase:
+        return None
+    summary = {k: view[k] for k in ("frame_index", "epoch", "entry_mode", "edge_count",
+                                    "continuous", "motion_continuous")}
+    info = table(row.get("capabilities"))
+    if info:
+        def presence(v):
+            return v if v in ("missing", "present") else "unknown"
+        types = table(info.get("types"))
+        summary["types"] = {k: presence(types.get(k)) for k in ("hunter", "ascendance", "boost_on", "boost_off", "passive")}
+        summary["field"] = presence(info.get("field"))
+        if integer(info.get("field_count")):
+            summary["field_count"] = info["field_count"]
+        if row.get("field_read") in ("present", "nil", "unreadable"):
+            summary["field_read"] = row["field_read"]
+    events = view.get("events")
+    if isinstance(events, dict) and not events:
+        events = []
+    if not isinstance(events, list) or len(events) != min(96, view["edge_count"]):
+        return None
+    rows = []
+    for raw in events:
+        e = event(raw, frame, mode)
+        if e is None or (rows and e["frame"] <= rows[-1]["frame"]):
+            return None
+        rows.append(e)
+    summary["retained"] = len(rows)
+    if name == "wp02":
+        dodges = [e for e in rows if e["dodge"]]
+        paired = [e["before"] for e in dodges if "before" in e]
+        retail = [p["at"] for p in paired if p["bank"] == 20 and 86 <= p["motion"] <= 88]
+        summary["retained_dodges"] = {
+            "edges": len(dodges), "paired": len(paired), "retail_20_86_88": len(retail),
+            "bank_520": sum(p["bank"] == 520 for p in paired),
+            "bins": {"<35": sum(x < 35 for x in retail), "[35,48)": sum(35 <= x < 48 for x in retail),
+                     "[48,50)": sum(48 <= x < 50 for x in retail), ">=50": sum(x >= 50 for x in retail)}}
+    if include_events:
+        summary["events"] = rows
+    return summary
+
+
+def summarize(data, *, include_events=False):
     """Only co-report a request if *this* sample and the history agree."""
-    if not isinstance(data, dict) or data.get("version") != FORMAT:
+    if not isinstance(data, dict) or data.get("version") not in SUPPORTED:
         raise ValueError("Expected an L0 observer status from " + FORMAT)
     if (not all(isinstance(data.get(k), dict) for k in ("player", "native2", "boost"))
             or not integer(data["native2"].get("samples")) or not integer(data["boost"].get("requests"))
@@ -54,6 +164,9 @@ def summarize(data):
     if phase in BLOCKED:
         out["observation"] = "ability_disabled" if status == "disabled" else phase
         return out
+    diag = diagnostics(data, name, row, phase, include_events)
+    if diag:
+        out["diagnostic"] = diag
     if status != "observed":
         return out
     frame, condition, transition = row.get("frame_index"), row.get("condition"), row.get("transition")
@@ -84,13 +197,14 @@ def summarize(data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path, help="Copy of wb14_l0_native2_status.json")
+    parser.add_argument("--events", action="store_true", help="Include validated input and pose records from this interval")
     args = parser.parse_args()
     try:
         with args.snapshot.open("rb") as source:
             raw = source.read(4 * 1024 * 1024 + 1)
         if len(raw) > 4 * 1024 * 1024:
             raise ValueError("Status is larger than 4 MiB")
-        summary = summarize(json.loads(raw))
+        summary = summarize(json.loads(raw), include_events=args.events)
     except (OSError, ValueError, RecursionError) as exc:
         parser.error(str(exc))
     print(json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False))

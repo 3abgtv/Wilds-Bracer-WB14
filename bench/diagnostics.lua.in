@@ -1,0 +1,10 @@
+-- @KEY@ / @SLUG@. Optional input and pose diagnostics independent of Boost.
+-- L0 keeps a bounded edge trace. Store only additional per-interval summaries.
+return function(state,sample)
+    state.last_frame=sample.frame_index
+    if sample.dodge_pressed then
+        state.dodges=(state.dodges or 0)+1
+    end
+    state.bank=sample.motion_bank
+    state.motion=sample.motion_id
+end
