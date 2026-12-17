@@ -29,6 +29,7 @@ jobs:
       - name: Test native L0 and 1.15 observer without hosted Long Sword
         run: |
           python -B tests/check_l0_alpha.py
+          python -B tests/check_cb07.py
           python -B bench/wb.py existing l0
       - name: Fetch pinned public baseline
         run: |

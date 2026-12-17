@@ -22,6 +22,7 @@ $py = ".\.venv\Scripts\python.exe"
 & $py -m pip install -r bench/requirements.txt
 & $py -B bench/wb.py demo
 & $py -B tests/check_l0_alpha.py
+& $py -B tests/check_cb07.py
 & $py -B bench/wb.py existing l0
 & $py -B bench/selftest.py --l0
 & $py -B build.py --l0
@@ -36,6 +37,8 @@ $py = ".\.venv\Scripts\python.exe"
 ## 验收
 
 [WB14 工作流](.github/workflows/wb14.yml)在 main 和 bench 的 push、目标为 main、bench 或 feat/l0-native-v2 的 PR 及手动运行时执行。先核对观察 SDK、清单、实际打包入口与负向用例，再基于固定哈希的公开包回归盾斧和操虫棍。太刀只验证 Ascendance 1.15 的观察接口。CI 使用只读权限，不上传成品，不创建 Release。CI 成功不代表自动合并或实机通过。
+
+盾斧的 [CB07 兼容候选](docs/CB07.md) 单独验证。CI 运行不依赖原包的按键、界面和特效用例。在持有指定 HUD02 原包时，可另跑完整脚本回归。请分别注明输入包、角色起始武器、实测画面和恢复结果。
 
 使用 [PR 清单](bench/PR.md)，说明实际执行和未验证项。禁止提交游戏资源原件、未授权的第三方工程、存档、私有配置、密钥或本地路径。只做单人测试，不得修改原始游戏文件、认证和联机限制。
 

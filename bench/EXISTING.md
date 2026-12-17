@@ -12,6 +12,14 @@ python -B build.py --l0
 
 太刀保留完整 Ascendance 1.15，仅通过 `tools/wp03_ascendance_115.lua` 观察。盾斧和操虫棍由 `src/native2/host.lua` 登记。自研武器只使用新版 GUI025000。实机验证与离线观察需分开记录。
 
+## 盾斧 CB07 与完整 1.15
+
+使用 `python -B tests/check_cb07.py` 在 Lua 5.1 和 5.4 检查按键、显示、归属与异常路径。持有精确 HUD02 基线时，按 [CB07 验收记录](../docs/CB07.md) 运行 `--hud02`，执行实际差异包的入口。该参数与下方历史回归的 `--release` 使用不同输入。
+
+CB07 的生成源为 `tools/build_cb07.py` 及其引用的 Lua 模块。只在离线环境生成两份脚本，保留原有 1.15 和武器回充机制。直接从盾斧进场、从太刀切入盾斧应分别验收。G 重开需同时确认动作、特效、只扣一格和完整计时。
+
+直接盾斧进场的首轮 CB07 已确认特效可见。该轮按键顺序为收刀 G、拔刀 Z。验证拔刀 G 重开时，核对第二次按键、`neutral_last.keyboard_restart`、支付序号和前臂容器清理，单凭增幅次数不能判定输入路径。
+
 ## SDK 1.x 兼容回归
 
 ```powershell

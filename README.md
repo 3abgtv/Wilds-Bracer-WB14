@@ -1,10 +1,41 @@
 # WB14 L0 2.0.0-alpha.2
 
-**新增武器请从 [L0 观察 SDK 2.0.0-alpha.2 开发指南](bench/GUIDE.md) 开始。** 本 SDK 合入主线前，以 `feat/l0-native-v2` 为基线。运行 `python -B bench/wb.py demo` 即可离线验证生成器。新增插件统一使用 GUI025000，旧 SDK 1.x 仅用于兼容回归。
+WB14 是《怪物猎人 荒野》的增幅护腕开发项目。14 个武器槽位用于分工。目前主要验证太刀、盾斧和操虫棍，三者的实机进度不同。
 
-本分支提供独立的 L0 原生状态观察包。alpha.2 增加更新编号、增幅激活序号与请求诊断。缺少可验证的原生入口时，请求返回 `unavailable`。用 `python -B build.py --l0` 构建，用 `python -B tests/check_l0_alpha.py` 离线验证。详见 [alpha 开发说明](docs/L0_ALPHA.md)。
+[开发指南](bench/GUIDE.md) · [接口](bench/CONTRACT.md) · [武器登记](docs/registry/weapons.csv) · [贡献说明](CONTRIBUTING.md) · [MIT License](LICENSE)
 
-完整太刀由 Ascendance 1.15 自行驱动。新包只读取原生状态和新版 GUI025000，尚未验证跨武器原生激活及通用护腕接管。请勿与其他 WB14 脚本叠装。下方 1.2.2 文件仅供查阅历史版本，不用于验证本分支的太刀。
+## 当前可验证的内容
+
+| 路径 | 作用 | 限制 |
+|---|---|---|
+| [L0 观察 SDK 2.0.0-alpha.2](docs/L0_ALPHA.md) | 观察本地猎人、武器切换、输入、原生储备、增幅序号和 GUI025000 状态。提供护腕动画来源选择接口。 | 独立观察包不执行战斗动作。缺少已验证的原生请求入口时返回 `unavailable`。 |
+| [盾斧 CB07 兼容候选](docs/CB07.md) | 在固定 HUD02 基线上保留武器引擎，处理 G 重开动作、新版计时与储备显示，以及直接进场时的前臂特效。 | 直接以盾斧进场已确认特效可见。实测为收刀 G 首开、拔刀 Z 重开，拔刀 G 重开仅通过离线测试。完整构建需要指定的 HUD02 输入包。 |
+| [历史兼容回归](bench/EXISTING.md) | 单独检查既有盾斧和操虫棍逻辑。 | 仅用于维护。新插件使用二代清单。 |
+
+**太刀完整保留 Ascendance 1.15。** 自研武器统一使用新版 GUI025000。武器已有护腕表现时优先使用自身来源。各武器保留原有回充规则。不要将观察包、HUD02 差异包和其他 WB14 入口叠装。仓库不提供 1.15 原件。
+
+## 快速验证
+
+使用包含 `src/native2/sdk.lua` 的检出目录和 Python 3.12。SDK 合入主线前从 `feat/l0-native-v2` 开发，合入后使用最新 `main`。装好 [Lua 运行时依赖](bench/requirements.txt) 后在仓库根执行以下命令。
+
+```powershell
+python -B bench/wb.py demo
+python -B tests/check_l0_alpha.py
+python -B tests/check_cb07.py
+python -B bench/wb.py existing l0
+python -B bench/kit.py audit
+python -B bench/selftest.py --l0
+python -B build.py --l0
+```
+
+构建结果为 `dist/WB14-L0-2.0.0-alpha.2.zip`。盾斧差异包有[单独的构建、验收与恢复步骤](docs/CB07.md)。两条路径都不会自动安装或启动游戏。实机只在授权的单人环境中测试，先备份并验证恢复。
+
+## 历史版本
+
+<details>
+<summary>展开 WB14 1.2.2 旧版说明。以下安装包、数值和命令只供核对历史版本。</summary>
+
+> 本节不适用于 L0 二代或 CB07，禁止用其中的旧太刀替代完整 1.15。
 
 ## WB14 1.2.2 测试版
 
@@ -139,6 +170,8 @@ python -B tools/package_release.py
 ```
 
 ---
+
+</details>
 
 ## 致谢与说明 / Credits & Notice
 
