@@ -51,6 +51,10 @@ python -B bench/kit.py moves 逆袈裟 --local
 
 ## 诊断
 
+使用 `python -B bench/sdk_status.py "wb14_l0_native2_status.json"` 读取保存的观察包状态副本。`ability=unavailable` 表示能力不可读。`ability=observed` 且 `request.result=unavailable` 表示这一帧看到了请求但没有可用的请求适配器。旧请求不会沿用，未知储备显示为 `null`。
+
+`python -B tests/check_sdk_readiness.py` 运行观察能力和武器回执的[离线草案](../docs/SDK_COMPLETION.md)。加 `--release <zip> --report` 可使用固定的盾斧输入并在 `dist/sdk-prep` 保存摘要。草案不参与玩家版和观察包构建。
+
 [CB07](../docs/CB07.md) 兼容候选的统一入口输出 `wb14_all_status.json`，通过 `bracer`、`native_hud`、`bracer_model` 和 `bracer_fx` 分别检查结算、界面、模型与特效。
 
 L0 观察包默认按 F9 打开设置。观察包读取配置后的键鼠与手柄输入，未改写 1.15 的输入。读取 `wb14_l0_native2_status.json` 中的 `native2.latest`、最近 48 个事件和 `observers.wpNN`。状态无效时停止判定。不要把上一条历史记录当作当前状态。HUD 模式、模型标识和按键均需要画面或原生回读交叉验证。
