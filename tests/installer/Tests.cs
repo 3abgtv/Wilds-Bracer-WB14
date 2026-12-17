@@ -1,0 +1,483 @@
+using System;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace WB14.Setup
+{
+    internal sealed partial class MainWindow
+    {
+        protected override bool ShowWithoutActivation
+        {
+            get {
+                return true;
+            }
+        }
+        internal void Inspect(string root, Plan result, string output)
+        {
+            game.Text = "\"" + Path.Combine(root, Guard.GameExe) + "\"";
+            Guard.Require(Guard.ValidateGame(game.Text) == root, "quoted exe");
+            Guard.Require(game.Enabled && !game.ReadOnly, "manual path");
+            ShowPlan(result);
+            Guard.Require(game.Text == root && install.Enabled && remove.Enabled,
+                          "manual selection allows preview");
+            ShowInTaskbar = false;
+            Opacity = 0;
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(-18000, -18000);
+            Show();
+            Application.DoEvents();
+            for (int index = 0; index < 3; index++)
+            {
+                SelectTab(index);
+                PerformLayout();
+                Application.DoEvents();
+                Refresh();
+                using (var bitmap = new Bitmap(Width, Height))
+                {
+                    DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size));
+                    bitmap.Save(Path.Combine(output, "preview-" + index + ".png"));
+                }
+            }
+            Hide();
+            replace.Checked = loader.Checked = include.Checked = true;
+            asc.Text = refPath.Text = d2d.Text = Path.Combine(output, "source.zip");
+            game.Text = root + "2";
+            Guard.Require(!replace.Checked && !loader.Checked && !include.Checked &&
+                              asc.Text.Length + refPath.Text.Length + d2d.Text.Length == 0,
+                          "clear previous choices");
+            Guard.Require(last == null && !install.Enabled && !remove.Enabled, "stale manual selection");
+        }
+    }
+
+    internal static class Tests
+    {
+        [STAThread]
+        public static int Main(string[] args)
+        {
+            try
+            {
+                string home = args[0], root = args[1], mode = args[2];
+                Guard.Require(File.ReadAllText(Path.Combine(home, "fixture")) == root &&
+                                  Guard.Clean(root) == root &&
+                                  Path.GetDirectoryName(home) == Path.GetDirectoryName(root) &&
+                                  new FileInfo(Path.Combine(root, Guard.GameExe)).Length == 512,
+                              "sandbox only");
+                var pack = new Payload();
+                using (var log = new Log(home))
+                {
+                    var p = new Profile(root, home, pack, log);
+                    if (mode == "preview")
+                    {
+                        Application.EnableVisualStyles();
+                        Application.SetCompatibleTextRenderingDefault(false);
+                        using (var view = new MainWindow(home, log, pack))
+                            view.Inspect(root, Plan.Build(p, new Options()), home);
+                        Console.WriteLine("PASS editable game path and selection invalidation");
+                        return 0;
+                    }
+                    else
+                        Run(p, mode, args.Skip(3).ToArray());
+                    Console.WriteLine("PASS " + mode + "  " + count + " checks");
+                    return 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex);
+                return 1;
+            }
+        }
+        static int count;
+        static void Check(bool value, string name)
+        {
+            if (!value) throw new Exception("Failed: " + name);
+            count++;
+        }
+        static void Reject(Action action, string expected)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                if (!ex.Message.Contains(expected)) throw;
+                count++;
+                return;
+            }
+            throw new Exception("Did not reject: " + expected);
+        }
+        static void ChangeFile(string path, byte[] data)
+        {
+            Guard.Folder(Path.GetDirectoryName(path));
+            if (Guard.Probe(path, false)) File.Delete(path);
+            if (data != null) Guard.NewFile(path, data);
+        }
+        static void Put(Profile p, string key, string value)
+        {
+            ChangeFile(p.Destination(key), value == null ? null : Guard.Utf8.GetBytes(value));
+        }
+        static void Restore(Profile p, string key) { ChangeFile(p.Destination(key), p.Pack.Data[key]); }
+        static void Verify(Profile p, string key, string value)
+        {
+            Check(Guard.Digest(p.Destination(key)) == (value == null ? Guard.Missing : Guard.Hash(value)), key);
+        }
+        static Plan Preview(Profile p, Mode m, bool replace = false, bool include = false)
+        {
+            return Plan.Build(p, new Options { Mode = m, Replace = replace, IncludeExisting = include });
+        }
+        static void Apply(Plan plan) { Transaction.Apply(plan, Program.Silent); }
+        static void Core(Profile p, string baseDir)
+        {
+            Check(p.Pack.Files.Count == 245 && p.Pack.Asc.Count == 30 && !p.Pack.Allowed("modinfo.ini"),
+                  "payload");
+            Check(Guard.ValidateGame("  \"" + p.Root + "\\\" ") == p.Root, "quoted directory");
+            Check(Guard.ValidateGame(p.Root.Replace('\\', '/') + "/" + Guard.GameExe) == p.Root,
+                  "slashes and exe");
+            Check(Guard.ValidateGame(p.Root.ToLowerInvariant()) == p.Root.ToLowerInvariant(), "case");
+            foreach (var path in new[] { "..\\bad", @"\\server\share", @"\\?\X:\device", p.Root + ":stream" })
+                Reject(() => Guard.Clean(path), "绝对路径");
+            foreach (var path in new[] { p.Root + "\\..", p.Root + "\\con", p.Root + "\\bad*", p.Root + "\"" })
+                Reject(() => Guard.Clean(path), "不安全");
+            foreach (var path in new[] { "../outside", "natives/../file", "c:/drive", @"data\foo", "x:stream",
+                                         "nul.txt" })
+                Reject(() => Guard.Under(p.Root, path), "非法文件名");
+            Reject(() => p.Destination("savegame.bin"), "不在安装清单中");
+            Reject(() => p.Destination("reframework/data/wb14_all_config.json"), "不在安装清单中");
+            Reject(() => Guard.ValidateGame(baseDir), "未找到正式版");
+            Reject(() => Guard.ValidateGame(Path.Combine(baseDir, "MonsterHunterWildsBetatest")), "测试服");
+            Reject(() => Program.Command(new[] { "scan", "--game", p.Root, "--apply" }, baseDir, p.Trace, p.Pack),
+                   "只读");
+            Reject(() => Program.Command(new[] { "install", "--game", p.Root, "--game", p.Root }, baseDir, p.Trace,
+                                         p.Pack),
+                   "重复");
+            Reject(() => Program.Command(new[] { "install", "--include-existing" }, baseDir, p.Trace, p.Pack),
+                   "仅用于卸载");
+            Reject(() => Program.Command(new[] { "uninstall", "--loader" }, baseDir, p.Trace, p.Pack), "前置选项");
+            Reject(() => Program.Command(new[] { "uninstall", "--replace" }, baseDir, p.Trace, p.Pack),
+                   "仅用于安装");
+            Reject(() => Program.Command(new[] { "install", "--game", "--apply" }, baseDir, p.Trace, p.Pack),
+                   "缺少选项");
+            Check(LoaderSetting.Read(null).Description == "配置缺失", "config absent");
+            const string key = "LooseFileLoader_Enabled";
+            string cfg = "custom=α\r\n  " + key + " = false   # keep\r\nOther=true\r\n";
+            foreach (var codec in new System.Text.Encoding[] { Guard.Utf8, new System.Text.UTF8Encoding(true),
+                                                               System.Text.Encoding.Unicode,
+                                                               System.Text.Encoding.BigEndianUnicode })
+            {
+                var before = codec.GetPreamble().Concat(codec.GetBytes(cfg)).ToArray();
+                var after = codec.GetPreamble().Concat(codec.GetBytes(cfg.Replace("false", "true"))).ToArray();
+                var result = LoaderSetting.Read(before);
+                Check(!result.Enabled && result.Updated.SequenceEqual(after), "encoding, comments and CRLF");
+                Check(LoaderSetting.Read(after).Enabled && LoaderSetting.Read(after).Updated == null, "enabled");
+            }
+            Check(Guard.Utf8.GetString(LoaderSetting.Read(Guard.Utf8.GetBytes("x=1")).Updated) ==
+                      "x=1\n" + key + "=true\n",
+                  "missing key");
+            Check(LoaderSetting.Read(Guard.Utf8.GetBytes(key + "=false\n" + key + "=true")).Updated == null,
+                  "duplicate keys");
+            Check(LoaderSetting.Read(Guard.Utf8.GetBytes(key + "=maybe")).Updated == null, "unsupported config");
+            Check(LoaderSetting.Read(new byte[] { 255, 42, 0, 0 }).Updated == null, "invalid encoding");
+            var bad = Path.Combine(baseDir, "bad.zip");
+            Reject(() => p.Pack.AscSource(bad, p.Trace), "1.15 FMM ZIP");
+            Reject(() => Payload.Library(bad, Payload.Ref, p.Trace), "非法文件名");
+            Reject(() => Payload.Library(Path.Combine(baseDir, "duplicates.zip"), Payload.D2D, p.Trace),
+                   "仅含一个");
+            Reject(() => Payload.Library(Path.Combine(p.Root, Guard.GameExe), Payload.D2D, p.Trace), "不符");
+            Check(!Guard.IsNative(Path.Combine(p.Root, Guard.GameExe), true), "exe is not DLL");
+            Check(!Guard.IsNative(bad, false), "non-PE");
+            var package = Preview(p, Mode.Scan);
+            Check(package.Missing == 245 && package.AscMatches == 0 && package.Dependencies == 0 &&
+                      !package.CanRun,
+                  "empty");
+            Check(!Preview(p, Mode.Recover).CanRun, "nothing to recover");
+            Check(!Preview(p, Mode.Uninstall, false, true).CanRun, "no known entry");
+            Check(Preview(p, Mode.Install).Changes.Count == 245 && !p.Pending && !File.Exists(p.Index), "dry run");
+            var conflict = Guard.Under(p.Root, "reframework/autorun/wb14_wp10_duplicate.lua");
+            ChangeFile(conflict, new byte[] { 1 });
+            var blocked = Preview(p, Mode.Install);
+            Check(blocked.Conflicts == 1 && !blocked.CanRun && File.ReadAllBytes(conflict)[0] == 1,
+                  "duplicate loader");
+            ChangeFile(conflict, null);
+            Put(p, Payload.Ref, "private");
+            Put(p, Payload.D2D, "private");
+            Put(p, "hid.dll", "unknown");
+            var variant = Plan.Build(p, new Options { Mode = Mode.Dependencies, Asc = bad, Ref = bad, D2D = bad });
+            Check(variant.Blocks.Count > 0 && variant.Changes.Count == 0, "do not mix third-party files");
+            Verify(p, Payload.Ref, "private");
+            Verify(p, Payload.D2D, "private");
+            Put(p, Payload.Ref, null);
+            Put(p, Payload.D2D, null);
+            Put(p, "hid.dll", null);
+            Put(p, Payload.Config, key + "=true\n" + key + "=false\n");
+            Check(!Plan.Build(p, new Options { Mode = Mode.Dependencies, EnableLoader = true }).CanRun,
+                  "ambiguous loader");
+            Put(p, Payload.Config, null);
+            var ok = Preview(p, Mode.Install);
+            Put(p, Payload.Config, "changed");
+            Reject(() => Apply(ok), "预览后");
+            Check(!p.Pending && !File.Exists(p.Index) && !File.Exists(p.Destination(Payload.Main)),
+                  "stale preview no writes");
+            Put(p, Payload.Config, null);
+            bool caught = false;
+            string locked = Path.Combine(p.Root, Guard.GameExe);
+            using (var file = File.Open(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                try
+                {
+                    Guard.ValidateGame(p.Root);
+                }
+                catch (IOException e)
+                {
+                    p.Trace.Error("fixture lock", e);
+                    caught = true;
+                }
+            }
+            Check(caught, "locked file");
+            var exported = Path.Combine(baseDir, "diagnostics.log");
+            p.Trace.Export(exported);
+            var all = File.ReadAllText(exported);
+            Check(all == p.Trace.All && all.Contains("System.IO.IOException") && all.Contains("fixture lock") &&
+                      all.Contains("Guard.IsNative") && all.Contains(Payload.Main) && all.Contains("SHA-256"),
+                  "full log");
+            Reject(() => p.Trace.Export(exported), "已经存在");
+            Reject(() => p.Trace.Export(Path.Combine(baseDir, "bad.exe")), ".log");
+            Check(Directory.GetFiles(p.Root, "*", SearchOption.AllDirectories).Length == 2, "dry run isolated");
+        }
+        static void Partial(Profile p)
+        {
+            var first = Preview(p, Mode.Install);
+            Check(first.Missing == 1 && first.Different == 1 && first.Matches == 243 && !first.CanRun,
+                  "no implicit replacement");
+            Verify(p, Payload.Engine, "previous");
+            Verify(p, Payload.Main, null);
+            var approved = Preview(p, Mode.Install, true);
+            Check(approved.Changes.Count == 2 && approved.Changes[1].Path == Payload.Main, "engine before entry");
+            Transaction.Fault = (step, i) =>
+            {
+                if (step == "after" && i == 0) throw new IOException("stop after engine");
+            };
+            Reject(() => Apply(approved), "已撤回");
+            Verify(p, Payload.Engine, "previous");
+            Verify(p, Payload.Main, null);
+            Check(!p.Pending && !File.Exists(p.Index), "first rollback");
+            Transaction.Fault = (step, i) =>
+            {
+                if (step == "after" && i == 2) throw new IOException("stop after index");
+            };
+            Reject(() => Apply(approved), "已撤回");
+            Check(!p.Pending && !File.Exists(p.Index), "rollback after receipt");
+            Verify(p, Payload.Engine, "previous");
+            Verify(p, Payload.Main, null);
+            Transaction.Fault = null;
+            Apply(approved);
+            Check(Preview(p, Mode.Scan).Matches == 245, "successful repair");
+            Check(p.Ownership(Guard.Digest(p.Index)).Count == 2, "own only repaired files");
+            Check(!Preview(p, Mode.Install).CanRun, "idempotent");
+            var backup = p.BackupPath(Guard.Hash("previous"));
+            Check(File.ReadAllText(backup) == "previous", "backed up old engine");
+            ChangeFile(backup, new byte[] { 1 });
+            Reject(() => Preview(p, Mode.Uninstall), "备份校验失败");
+            ChangeFile(backup, Guard.Utf8.GetBytes("previous"));
+            Put(p, Payload.Main, "edited");
+            Check(!Preview(p, Mode.Uninstall).CanRun, "never break a modified pair");
+            Verify(p, Payload.Main, "edited");
+            Restore(p, Payload.Main);
+            var bytes = File.ReadAllBytes(p.Index);
+            ChangeFile(p.Index, new byte[] { 1, 2, 3 });
+            bool corrupt = false;
+            try
+            {
+                Preview(p, Mode.Uninstall);
+            }
+            catch (System.Security.Cryptography.CryptographicException)
+            {
+                corrupt = true;
+            }
+            Check(corrupt, "damaged state must fail closed");
+            ChangeFile(p.Index, bytes);
+            var remove = Preview(p, Mode.Uninstall);
+            Check(remove.Changes.Count == 2 && remove.Kept == 243 && remove.Changes[0].Path == Payload.Main,
+                  "selective uninstall");
+            Transaction.Fault = (step, i) =>
+            {
+                if (step == "after" && i == 2) throw new IOException("stop uninstall");
+            };
+            Reject(() => Apply(remove), "已撤回");
+            Transaction.Fault = null;
+            Check(Preview(p, Mode.Scan).Matches == 245 && File.ReadAllBytes(p.Index).SequenceEqual(bytes),
+                  "restore pinned data and receipt");
+            Apply(remove);
+            Check(!p.Pending && !File.Exists(p.Index), "uninstalled");
+            Verify(p, Payload.Engine, "previous");
+            Verify(p, Payload.Main, null);
+            Restore(p, Payload.Main);
+            Restore(p, Payload.Engine);
+            Check(!Preview(p, Mode.Uninstall).CanRun, "manual install opt-in only");
+            var one = p.Pack.Files.Keys.First(k => k.StartsWith("natives/"));
+            Put(p, one, "retain");
+            var shared = Preview(p, Mode.Uninstall, false, true);
+            Check(shared.CanRun && shared.Changes.Count == 244 && shared.Kept == 1 &&
+                      !shared.Changes.Any(x => x.Path == one),
+                  "manual exact matches only");
+            Verify(p, one, "retain");
+            ChangeFile(p.Index, p.Protect("bad\t-"));
+            Reject(() => Preview(p, Mode.Scan), "安装记录");
+        }
+        static void Conflict(Profile p)
+        {
+            Transaction.Fault = (s, i) =>
+            {
+                if (s == "after" && i == 0)
+                {
+                    Put(p, Payload.Engine, "foreign");
+                    throw new IOException("interrupted after edit");
+                }
+            };
+            Reject(() => Apply(Preview(p, Mode.Install, true)), "操作中断");
+            Transaction.Fault = null;
+            Check(p.Pending && !Preview(p, Mode.Install, true).CanRun, "pending prevents a new install");
+            Reject(() => Preview(p, Mode.Recover), "中断后文件被修改");
+            Verify(p, Payload.Engine, "foreign");
+            Restore(p, Payload.Engine);
+            var safe = Preview(p, Mode.Recover);
+            Check(safe.CanRun, "recovery after resolving conflict");
+            Apply(safe);
+            Verify(p, Payload.Engine, "previous");
+            Verify(p, Payload.Main, null);
+            Check(!p.Pending, "cleared after verified restore");
+        }
+        static void Full(Profile p, string[] args)
+        {
+            Check(args.Length == 0 || args.Length == 3, "dependency inputs");
+            const string cfg = "custom=1\r\nLooseFileLoader_Enabled=false  # keep\r\n";
+            Put(p, Payload.Config, cfg);
+            var add = new Options { Mode = Mode.Install, EnableLoader = true };
+            if (args.Length == 3)
+            {
+                add.Asc = args[0];
+                add.Ref = args[1];
+                add.D2D = args[2];
+            }
+            var install = Plan.Build(p, add);
+            Check(install.CanRun && install.Changes.Count == (args.Length == 3 ? 278 : 246), "full plan");
+            Apply(install);
+            var scan = Preview(p, Mode.Scan);
+            Check(scan.Matches == 245 && scan.Managed == 245 && scan.Dependencies == (args.Length == 3 ? 4 : 1),
+                  "full scan");
+            Check(!Plan.Build(p, add).CanRun, "repeat full install");
+            Check(!File.Exists(Guard.Under(p.Root, "modinfo.ini")) && !p.Pending, "no manager files");
+            Verify(p, Payload.Config, cfg.Replace("false", "true"));
+            Check(Guard.Digest(p.BackupPath(Guard.Hash(cfg))) == Guard.Hash(cfg), "loader backup");
+            if (args.Length == 3)
+            {
+                Put(p, Payload.D2D, null);
+                var deps = Plan.Build(p, new Options { Mode = Mode.Dependencies, D2D = args[2] });
+                Check(deps.Changes.Count == 1 && deps.Changes.First().Path == Payload.D2D, "dependencies only");
+                Apply(deps);
+                Check(Preview(p, Mode.Scan).Dependencies == 4, "fully repaired");
+            }
+            string asset = p.Pack.Files.Keys.First(k => k.StartsWith("natives/"));
+            Put(p, asset, "user edit");
+            var remove = Preview(p, Mode.Uninstall);
+            Check(remove.CanRun && remove.Kept == 1 && remove.Changes.Count == 244, "preserve user asset");
+            Apply(remove);
+            Verify(p, asset, "user edit");
+            Verify(p, Payload.Config, cfg.Replace("false", "true"));
+            Check(Preview(p, Mode.Scan).Dependencies == scan.Dependencies, "shared files remain");
+            Check(!Preview(p, Mode.Uninstall).CanRun, "uninstall repeat no harm");
+            Restore(p, asset);
+            Apply(Preview(p, Mode.Uninstall));
+            var final = Preview(p, Mode.Scan);
+            Check(final.Managed == 0 && final.Missing == 245 && !File.Exists(p.Index) && !p.Pending,
+                  "finish clean");
+        }
+        static void Upgrade(Profile p, string home, bool dependencies)
+        {
+            var old = Preview(p, Mode.Scan);
+            Check(old.Matches == 243 && old.Different == 2 && old.Missing == 0, "verified HUD02 input");
+            Check(old.Dependencies == (dependencies ? 4 : 0), "prerequisites before");
+            var program = Console.Out;
+            var output = new StringWriter();
+            try
+            {
+                Console.SetOut(output);
+                // All targets come from the fixture, never the local Steam library.
+                string game = "\"" + Path.Combine(p.Root, Guard.GameExe) + "\"";
+                Check(Program.Command(new[] { "install", "--game", game, "--apply" }, home, p.Trace, p.Pack) == 3,
+                      "blocked upgrade");
+                Check(Program.Command(new[] { "repair", "--game", game, "--replace" }, home, p.Trace, p.Pack) == 0,
+                      "preview");
+                Check(!File.Exists(p.Index) && Preview(p, Mode.Scan).Matches == 243, "no automatic changes");
+                Check(Program.Command(new[] { "repair", "--game", game, "--replace", "--apply" }, home, p.Trace,
+                                      p.Pack) == (dependencies ? 0 : 2),
+                      "authorized upgrade");
+                var upgraded = Preview(p, Mode.Scan);
+                Check(upgraded.Matches == 245 && upgraded.Managed == 2 &&
+                          upgraded.Dependencies == old.Dependencies,
+                      "two scripts only");
+                Check(Program.Command(new[] { "uninstall", "--game", p.Root, "--apply" }, home, p.Trace, p.Pack) ==
+                          2,
+                      "keep manual files");
+                Check(!p.Pending && !File.Exists(p.Index) && Preview(p, Mode.Scan).Matches == 243,
+                      "restore HUD02");
+                Check(output.ToString().Contains("仅预览") && output.ToString().Contains(Payload.Engine),
+                      "console details");
+            }
+            finally
+            {
+                Console.SetOut(program);
+                output.Dispose();
+            }
+        }
+        static void Run(Profile p, string mode, string[] args)
+        {
+            var home = Path.GetDirectoryName(Path.GetDirectoryName(p.Dir));
+            switch (mode)
+            {
+            case "core":
+                Core(p, home);
+                break;
+            case "partial":
+                Partial(p);
+                break;
+            case "conflict":
+                Conflict(p);
+                break;
+            case "full":
+                Full(p, args);
+                break;
+            case "prepare":
+                Apply(Plan.Build(p, new Options { Mode = Mode.Dependencies, EnableLoader = true, Asc = args[0],
+                                                  Ref = args[1], D2D = args[2] }));
+                Check(Preview(p, Mode.Scan).Dependencies == 4, "isolated local dependencies");
+                break;
+            case "hud02":
+                Upgrade(p, home, args.Length == 3);
+                break;
+            case "junction":
+                Reject(() => Preview(p, Mode.Install), "目录联接");
+                break;
+            case "crash":
+                Transaction.Fault = (s, i) =>
+                {
+                    if (s == "after" && i == 1) Environment.Exit(73);
+                };
+                Apply(Preview(p, Mode.Install, true));
+                throw new Exception("expected exit");
+            case "recover":
+                Check(p.Pending && Preview(p, Mode.Scan).Pending && !Preview(p, Mode.Uninstall).CanRun,
+                      "new process sees journal");
+                Apply(Preview(p, Mode.Recover));
+                Verify(p, Payload.Engine, "previous");
+                Verify(p, Payload.Main, null);
+                Check(!p.Pending && !File.Exists(p.Index), "recovered after process exit");
+                break;
+            default:
+                throw new ArgumentException(mode);
+            }
+        }
+    }
+}

@@ -4,6 +4,10 @@ WB14 是《怪物猎人 荒野》的增幅护腕开发项目。14 个武器槽�
 
 **rc.3 是开发候选，尚未完成本版本实机验证。** 本版补充了 [PR #8 的双刀诊断](docs/SDK_COMPLETION.md#复核-pr-8)。没有原生增幅字段时仍能观察输入与动作。盾斧和操虫棍的付费动作接入[玩家 SDK](docs/PLAYER_SDK.md)，由原武器确认进入并使用原账本结算。
 
+**玩家下载**　[Windows 安装与卸载助手（含 rc.3 玩家包）](https://github.com/OranImp/Wilds-Bracer-WB14/releases/download/v2.0.0-rc.3/WB14-Setup-2.0.0-rc.3-win-x64.zip) · [校验值](https://github.com/OranImp/Wilds-Bracer-WB14/releases/download/v2.0.0-rc.3/WB14-Setup-2.0.0-rc.3-win-x64.zip.sha256) · [使用说明](docs/INSTALLER.md) · [手动安装包与发布说明](https://github.com/OranImp/Wilds-Bracer-WB14/releases/tag/v2.0.0-rc.3)
+
+退出游戏并解压，运行 `WB14-Setup.exe`。助手会识别 Steam 目录，也可直接手填、粘贴或拖入游戏目录，按回车检查。修复前可预览文件清单，遇到问题可导出完整日志。第三方前置需自备，太刀请使用原作者的 [Ascendance Long Sword 1.15](https://www.bilibili.com/video/BV12hUAzbEvK/)。已用助手安装时无需再装玩家 ZIP。
+
 [开发指南](bench/GUIDE.md) · [接口](bench/CONTRACT.md) · [武器登记](docs/registry/weapons.csv) · [贡献说明](CONTRIBUTING.md) · [MIT License](LICENSE)
 
 **后续武器从最新 [`main`](https://github.com/OranImp/Wilds-Bracer-WB14/tree/main) 派生功能分支，向 `main` 提交草稿 PR。** 记录基线提交，使用同一检出的生成器和[观察 SDK](docs/L0_SDK.md)，清单版本填 `2.0.0-rc.3`。已有 alpha.2 或 rc.2 插件按[迁移步骤](bench/GUIDE.md#迁移已有观察器)更新。
