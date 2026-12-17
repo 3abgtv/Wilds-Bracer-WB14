@@ -1,0 +1,133 @@
+-- The Charge Blade Z key spans two actions. Only the original sword / axe
+-- entry may charge a stock. Never call begin_neutral or pay from this adapter.
+do
+    local d=mod.driver115
+    local host=mod.wb14
+    local st={requests=0,submitted=0,cancelled=0}
+    host.stats.wp09_driver=st
+    local request="changeActionRequest(app.AppActionDef.LAYER, ace.ACTION_ID, System.Boolean)"
+    local function report(state)
+        st.state=state
+        host.status_dirty=true
+    end
+    function d.cancel_draw(reason)
+        if not d.drawing then return end
+        d.drawing=nil
+        st.cancelled=st.cancelled+1
+        report(reason)
+    end
+    local function owner(h)
+        return mod.alive and cfg.enabled and host.alive and host.cfg.enabled
+            and host.cache.wp_type==9 and not host.stats.player.leaving
+            and host.active_plugin and host.active_plugin==host.weapons[9] and host.active_plugin.engine==mod
+            and h and host.input_weapon_is_current(h) and not host.boost.in_tent
+            and not host.boost.paused and not boost.paused and not mod.wb14_menu()
+    end
+    function d.can_settle(ticket)
+        if not ticket.driver_generation then return true end
+        return ticket.driver_generation==host.stats.player.generation and owner(mod.cache.hunter)
+            and not boost.area_blocked(mod.cache.hunter,false)
+    end
+    local function ready(mode)
+        if mode==nil then return false end
+        return (mode==api.sword_mode and cfg.sword_boost and stats.sword_boost.ready and not quick.disabled)
+            or (mode==api.axe_mode and cfg.axe_boost and stats.axe_boost.ready and not axe.disabled)
+    end
+    -- A native action can change between the state sample and the input
+    -- callback. Match the live controller, action and ID before both requests.
+    -- No game objects are retained by the draw record.
+    local function current(h,s)
+        if not host.live(s.hunter) or not host.same(h,s.hunter) or not host.live(s.action_object) then return false end
+        local ctrl=h:call("get_BaseActionController")
+        if not host.live(ctrl) then return false end
+        local a=ctrl:call("get_CurrentAction")
+        if not host.live(a) or not host.same(a,s.action_object) then return false end
+        local id=ctrl:call("get_CurrentActionID")
+        return id and sdk.get_native_field(id,api.action_id,"_Category")==s.category
+            and sdk.get_native_field(id,api.action_id,"_Index")==s.index
+    end
+    local function pose_matches(h,s)
+        local ok,matches=pcall(current,h,s)
+        return ok and matches==true
+    end
+    local function eligible(h,w,s)
+        return s and not s.no_draw and owner(h) and host.live(w) and host.same(w,host.cache.handling)
+            and host.cfg.enable_driver_hotkey~=false and not mod.hotkey.driver_conflict()
+            and (not mod.input_compat or mod.input_compat.driver_map~=nil)
+            and (ready(api.sword_mode) or ready(api.axe_mode))
+            and boost.ready and boost.initialized and boost.available()
+            and (boost.state.phase=="inactive" or boost.can_start())
+            and not (quick.pending or quick.session or axe.pending or axe.session or axe.counter
+                or sword.spin or boost.neutral or mod.full_release.session)
+            and not boost.area_blocked(h,s.category==0)
+            and not mod.dismount_input.current(h)
+    end
+    function d.begin_draw(h,w,s,now)
+        if d.drawing or not eligible(h,w,s) or s.category~=0 or not boost.neutral_state(s)
+            or h:call("get_IsWeaponOn")~=false or not api.action_id or not api.base_layer
+            or not pose_matches(h,s) then
+            report("unavailable");return
+        end
+        -- Observed wp09 from local idle: cWpOn (1,0), then drawn idle (1,14).
+        -- Use the verified non-forced base-layer API. Do not synthesize keys.
+        local id=ValueType.new(api.action_id)
+        id:set_field("_Category",1);id:set_field("_Index",0)
+        local r={generation=host.stats.player.generation,serial=boost.state.serial,
+            phase=boost.state.phase,start=now,key=cfg.driver_key}
+        d.drawing=r
+        st.requests=st.requests+1
+        st.from=s.index;st.mode=nil;st.route=nil
+        report("drawing")
+        d.requesting=true
+        local ok,accepted=pcall(h.call,h,request,api.base_layer,id,false)
+        d.requesting=false
+        if d.drawing==r and (not ok or accepted~=true) then d.cancel_draw("draw_rejected") end
+    end
+
+    function d.step_draw(h,w,s,now,sample,conflict)
+        local r=d.drawing
+        if not r then return end
+        if conflict or cfg.driver_key~=r.key or now<r.start or now-r.start>2.5 or r.serial~=boost.state.serial
+            or r.phase~=boost.state.phase or r.generation~=host.stats.player.generation
+            or not eligible(h,w,s) then
+            d.cancel_draw("interrupted");return
+        end
+        if sample then return end
+        if not r.entered and now-r.start>.35 then d.cancel_draw("unconfirmed_draw");return end
+        if s.category==1 and s.index==0 and type(s.action)=="string"
+            and s.action:match("([^.]+)$")=="cWpOn" and s.bank==20 and s.motion==1 then
+            r.entered=true;return
+        end
+        if not r.entered then
+            if s.category~=0 or not boost.neutral_state(s) then
+                d.cancel_draw("unconfirmed_draw")
+            end
+            return
+        end
+        if not boost.neutral_state(s) or (s.category~=1 and not boost.is_idle(s)) then
+            d.cancel_draw("action_changed");return
+        end
+        -- The animation layer and the drawn flag can update on adjacent
+        -- frames. Wait only in a verified neutral state, never across attacks.
+        if r.waiting and now-r.waiting>.1 then d.cancel_draw("draw_not_ready");return end
+        if h:call("get_IsWeaponOn")~=true then
+            r.waiting=r.waiting or now
+            return
+        end
+        local mode=w:call("get_Mode")
+        if not ready(mode) then d.cancel_draw("mode");return end
+        -- Drop the pending record before requesting the attack. Its native
+        -- callback can execute synchronously. A rejection is never retried.
+        d.drawing=nil
+        boost.input_serial=(boost.input_serial or 0)+1
+        local b={hunter=h,handling=w,mode=mode,serial=boost.input_serial,controller=false,
+            single=true,driver_serial=r.serial,driver_generation=r.generation,time=now,
+            expires=now+DEV.boost_input_buffer_seconds,category=s.category,index=s.index}
+        st.mode=mode;st.route=mode==api.sword_mode and "sword" or "axe"
+        if owner(h) and pose_matches(h,s) and boost.perform(b) then
+            st.submitted=st.submitted+1;report("submitted")
+        else
+            st.cancelled=st.cancelled+1;report("attack_rejected")
+        end
+    end
+end

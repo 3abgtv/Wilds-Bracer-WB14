@@ -26,11 +26,22 @@ assert MARK
 STUB = MOCK["HOSTED_ENGINE_STUB"].split('package.loaded["wb14.wp09_engine"] = ', 1)[1]
 assert "wp03" not in STUB
 STUB = ('local e=' + STUB + '\ne.wb14=_G.WB14_HOST;e.player_version=e.wb14.VERSION\n'
-        'e.driver115={key_confirm=function()return false end};return e')
+        'local function no()return false end\n'
+        'e.driver115={key_confirm=no,begin_draw=no,step_draw=no,cancel_draw=no,can_settle=no};return e')
 BOOT, SEP, _ = fixture("setup.lua").partition("local function observer()")
 assert SEP
 MODEL, SEP, CASES = fixture("model.lua").partition("-- MODEL CASES")
 assert SEP
+DRAW_BASE, SEP, _ = fixture("driver.lua").partition('if cb_case=="sword" or cb_case=="axe" then')
+assert SEP and "local function confirm_driver()" in DRAW_BASE
+DRAW_MODES = ("stowed draw_hold draw_sample draw_restart draw_repeat draw_nested draw_axe "
+              "draw_empty draw_error draw_reject draw_sample_timeout draw_timeout draw_expire draw_skipped "
+              "draw_interrupt draw_pause draw_tent draw_disabled draw_conflict draw_dodge draw_g draw_menu "
+              "draw_dead draw_swap draw_epoch draw_other draw_release draw_block draw_serial bad_pose "
+              "draw_stale_pose wrong_mode not_drawn attack_reject settle_epoch settle_area "
+              "draw_lag draw_late draw_rebind draw_map_lost draw_leaving draw_off draw_unready "
+              "draw_sword_off draw_guard draw_new_host draw_attack draw_motion_stop "
+              "stale_start dead_start stale_idle stale_id dead_action dead_ctrl foreign_body").split()
 
 
 def case(lib, host, engine, first, mode, test, setup=None, before="", **params):
@@ -59,7 +70,7 @@ def case(lib, host, engine, first, mode, test, setup=None, before="", **params):
 def replay(lib, host, engine):
     modes = ["hud", "missing", "foreign", "catalog", "no_selector"]
     if engine:
-        modes.extend("sword axe stowed invalid reject switch replay ignition".split())
+        modes.extend("sword axe invalid reject switch replay ignition".split())
         modes.extend("g_sword g_axe g_stowed g_hold g_twice g_empty g_zero_layers g_no_draw g_tent g_disabled "
                      "g_expire g_stale g_swap g_lost g_reject g_shrink g_late_block g_miss g_pause".split())
     faults = "normal setter race reload observer draw takeover charge".split()
@@ -78,6 +89,10 @@ def replay(lib, host, engine):
     """ + checks
     total = 0
     for first in (9, 10, 3):
+        if engine:
+            for mode in DRAW_MODES:
+                case(lib, host, engine, first, mode, DRAW_BASE + read("wp09_draw"))
+                total += 1
         for mode in modes + faults + (["boot"] if first == 9 else []):
             case(lib, host, engine, first, mode, model if mode in faults else fixture("driver.lua"),
                  BOOT if mode == "boot" else None)
@@ -89,7 +104,23 @@ def player_cases(lib, host, engine):
     total = 0
     for first in (3, 9, 10):
         case(lib, host, engine, first, "settings", read("menu"), BOOT)
-        total += 1
+        case(lib, host, engine, first, "preferences", read("preferences"), BOOT, """
+            local prefsFile="wb14_native2_animation.json"
+            local loads,writes=0,0
+            local readJSON,saveJSON=json.load_file,json.dump_file
+            json.load_file=function(file)
+                if file~=prefsFile then return readJSON(file) end
+                loads=loads+1
+                return {wp10="common",wp02="common",wp00="bogus"}
+            end
+            json.dump_file=function(file,data)
+                if file~=prefsFile then return saveJSON(file,data) end
+                writes=writes+1
+                assert(data.wp02=="common" and not data.wp00 and not data.wp10)
+                return true
+            end
+        """)
+        total += 2
         for old, current in [(None, None), (1, None), (2, None), (3, None), (3, 1), (1, 2),
                              (1, 3), (2, 1.5), (2, "1")]:
             case(lib, host, engine, first, "dodge", read("dodge"), BOOT, legacy_scope=old, player_scope=current)
@@ -114,7 +145,7 @@ def player_cases(lib, host, engine):
         total += 1
     for mode in ("layer_bounds lost_layer lost_body no_sdk no_master other override duplicate carry reset hit stale_gui "
                  "stale_instance wrong_gui bad_view hud_only catalog_guard nan status bank_shrink bank_resize "
-                 "bank_dead bank_recovered").split():
+                 "bank_dead bank_recovered fresh_report").split():
         case(lib, host, engine, 10, mode, read("safety"))
         total += 1
     print("PASS", runtime(lib).lua_implementation, total, "player cases", "packaged engine" if engine else "host bridge")
@@ -161,7 +192,7 @@ def invalid_inputs():
 
 
 def mismatched_engines(lib):
-    for owner in ("missing", "stale", "foreign"):
+    for owner in ("missing", "stale", "foreign", "incomplete"):
         injected = """
             local ownedEngine={cfg={},boost={},alive=true,shutdown=function()shutdowns=shutdowns+1 end}
             shutdowns=0
@@ -169,6 +200,10 @@ def mismatched_engines(lib):
             package.preload['wb14.wp09_engine']=function()
                 if player_case=="missing" then error("missing sidecar") end
                 ownedEngine.wb14=ownedEngine.wb14 or _G.WB14_HOST
+                if player_case=="incomplete" then
+                    ownedEngine.player_version=ownedEngine.wb14.VERSION
+                    ownedEngine.driver115={key_confirm=function()return true end}
+                end
                 return ownedEngine
             end
         """
@@ -176,13 +211,14 @@ def mismatched_engines(lib):
             tick(20,.1)
             assert(mod.alive and not mod.active_plugin and not mod.boost.current())
             assert(mod.weapon_host.stats.load_errors==1 and not mod.weapons[9].engine)
-            assert(shutdowns==(player_case=="stale" and 1 or 0))
-            assert(ownedEngine.alive==(player_case~="stale") and _G.WB14_HOST==nil)
+            local discarded=player_case=="stale" or player_case=="incomplete"
+            assert(shutdowns==(discarded and 1 or 0))
+            assert(ownedEngine.alive==not discarded and _G.WB14_HOST==nil)
             wpType=3;tick(3,.016)
             assert(mod.active_plugin.id=="wp03" and mod.active_plugin.external_hud)
             wpType=10;tick(3,.016);assert(mod.active_plugin.id=="wp10")
         """, "", injected)
-    print("PASS", runtime(lib).lua_implementation, "missing, stale and foreign sidecars")
+    print("PASS", runtime(lib).lua_implementation, "missing, stale, foreign and incomplete sidecars")
 
 
 def release_check(path, manifest, template):

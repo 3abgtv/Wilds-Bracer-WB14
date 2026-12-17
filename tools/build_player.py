@@ -16,7 +16,7 @@ from tools import build_cb07 as cb
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "dist" / "l0-player"
-VERSION = "2.0.0-rc.1"
+VERSION = "2.0.0-rc.2"
 MAIN, ENGINE = cb.MAIN, cb.CB
 ORIGINAL = "1a7d27e2297ce00ce586fe4876a4e16b23a692e5fdad096fe12465416c47965b"
 PUBLIC = "39ae5c6499bdfbb690587a033cc3b86633c7cd614bf1b28e94a6c77e873ee806"
@@ -82,7 +82,11 @@ def host():
                 ("启用原生 GUI025000 增幅 HUD（失败自动回退）", "显示 GUI025000 增幅 HUD"),
                 ("Enable Test new audio (select banks below)", "Enable WB14 audio"),
                 ("启用新音效测试（下方选择音库）", "启用 WB14 音效"),
-                ("增幅开关: %s / 手柄 %s", "发动或重开增幅  %s / 手柄 %s"),
+                ("增幅开关: %s / 手柄 %s", "仅开启或重开增幅  %s / 手柄 %s"),
+                ("增幅驱动技: %s / %s+攻击1+攻击2 / 手柄 %s", "增幅并出招  %s / %s+攻击1+攻击2 / 手柄 %s"),
+                ("增幅发动动作单键", "增幅并出招的单键"),
+                ("Boost: %s / Pad %s", "Start or restart Boost only  %s / Pad %s"),
+                ("Driver: %s / %s+Attack1+Attack2 / Pad %s", "Boost and attack  %s / %s+Attack1+Attack2 / Pad %s"),
                 ("Beta Space / Dodge Chord Delay", "Dodge delay"),
                 ("Beta 空格延迟判定（防组合招按晚误翻滚）", "闪避延迟"),
             ])
@@ -112,6 +116,47 @@ def guard_collections(text):
     remaining = re.findall(r"""(\w+):call\(["']get_Item["'],([^)]+)\)""", text)
     assert remaining == [("map", "10"), ("requests", "e.id"), ("requests", "e.id"), ("r", "a.id")]
     return text
+
+
+def draw_driver(text):
+    # Keep the upstream polling, keyboard conflicts, input buffers and
+    # single ledger. Split Z from G only at the validated stowed edge.
+    entry = "    function boost.inputs(input,sample_only)\n"
+    claim = "        local key_down=modifier and not boost.key_down and not pad_conflict\n"
+    blocked = '            or not mod.cache.hunter or not input or menu or input:get_field("_SealAll")==true then\n'
+    edits = [
+        (entry, source("player/wp09_draw") + "\n" + entry + "        if mod.driver115.requesting then return end\n"),
+        ("    function boost.request(args,storage,method)\n",
+         "    function boost.request(args,storage,method)\n        if mod.driver115.requesting then return end\n"),
+        (blocked, blocked + '            mod.driver115.cancel_draw("disabled")\n'),
+        ("        local driver_edge=fresh_driver and not held and not boost.input_on(input,api.boost_dodge)",
+         "        local driver_edge=fresh_driver and not mod.driver115.drawing and not held and not boost.input_on(input,api.boost_dodge)"),
+        (claim, claim +
+         "        if mod.driver115.drawing then\n"
+         "            local conflict=modifier or held or neutral or pad_conflict or light or heavy or guard_key\n"
+         "                or boost.input_on(input,api.boost_dodge)\n"
+         "            mod.driver115.step_draw(h,w,s,now,sample_only,conflict)\n"
+         "            boost.key_down=modifier;boost.held=held;boost.pad_neutral=neutral;boost.neutral_held=neutral\n"
+         "            return\n"
+         "        end\n"),
+        ("            boost.begin_neutral(h,w,not pending.driver_stowed)",
+         "            if pending.driver_stowed then\n"
+         "                if not (modifier or light or heavy or guard_key or pad_conflict) then\n"
+         "                    mod.driver115.begin_draw(h,w,s,now)\n"
+         "                end\n"
+         "            else boost.begin_neutral(h,w,true) end"),
+        ("local i={driver_serial=b.driver_serial,chord=-b.serial,",
+         "local i={driver_serial=b.driver_serial,driver_generation=b.driver_generation,chord=-b.serial,"),
+        ("            ticket.driver_restart=true\n",
+         "            ticket.driver_restart=true\n            ticket.driver_generation=input.driver_generation\n"),
+        ("        if ticket.boost_paid then return true end\n",
+         "        if ticket.boost_paid then return true end\n"
+         "        if not mod.driver115.can_settle(ticket) then return false end\n"),
+    ]
+    for cond in ("mod.hotkey.release_required", "restricted", "boost.disarmed"):
+        anchor = "        if " + cond + " then\n"
+        edits.append((anchor, anchor + '            mod.driver115.cancel_draw("interrupted")\n'))
+    return cb.edit(text, edits)
 
 
 def charge_blade(data):
@@ -166,6 +211,10 @@ def charge_blade(data):
     for token in ("boost.policy.pay(", "boost.pay(", "changeActionRequest", "sdk.hook",
                   "set_native_field(", "changeMotion(", "bracer_fx.ignite(", "bracer_fx.post("):
         assert old.count(token) == new.count(token), token
+    new = draw_driver(new)
+    for token in ("boost.policy.pay(", "boost.pay(", "sdk.hook", "bracer_fx.ignite("):
+        assert old.count(token) == new.count(token), token
+    assert new.count("changeActionRequest") == old.count("changeActionRequest") + 1
     assert "WB14_HUD/" not in new
     return new.replace("\n", "\r\n").encode("utf8")
 

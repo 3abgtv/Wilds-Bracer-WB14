@@ -114,7 +114,10 @@ return function(mod)
             local ok,e=pcall(require,p.engine_module)
             _G.WB14_HOST=previous
             if not ok or type(e)~="table" or not e.boost or not e.cfg or (e.wb14 and e.wb14~=mod)
-                or (mod.bracer_profiles and (e.wb14~=mod or e.player_version~=mod.VERSION or not e.driver115 or not e.driver115.key_confirm)) then
+                or (mod.bracer_profiles and (e.wb14~=mod or e.player_version~=mod.VERSION
+                    or type(e.driver115)~="table" or type(e.driver115.key_confirm)~="function"
+                    or type(e.driver115.begin_draw)~="function" or type(e.driver115.step_draw)~="function"
+                    or type(e.driver115.cancel_draw)~="function" or type(e.driver115.can_settle)~="function")) then
                 if mod.bracer_profiles and ok and type(e)=="table" and e.wb14==mod then
                     if type(e.shutdown)=="function" then pcall(e.shutdown) end
                     e.alive=false
@@ -139,6 +142,8 @@ return function(mod)
             return true
         end
         function p.on_teardown()
+            local driver=p.engine and p.engine.driver115
+            if driver and driver.cancel_draw then driver.cancel_draw("weapon_change") end
             mod.boost.hosted_view=nil
         end
         local function owned()

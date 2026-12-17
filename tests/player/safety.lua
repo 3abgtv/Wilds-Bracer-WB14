@@ -102,6 +102,17 @@ elseif mode=="nan" then
     assert(not nh.is_drawing() and not mod.hud.visible())
     s.reserve=345;tick(2,.016)
     assert(nh.is_drawing() and values.Gauge_Current>=345 and values.Gauge_Current<346)
+elseif mode=="fresh_report" then
+    local snap=assert(mod.presentation.active_state())
+    snap.reserve=1.5;snap.cost=200;snap.remaining=18
+    mod.bracer_report(now,snap)
+    local detail=mod.stats.bracer
+    assert(detail.reserve==300 and detail.remaining==18)
+    mod.status_dirty=false
+    snap.reserve=1.625;snap.remaining=17.9
+    mod.bracer_report(now+.1,snap)
+    assert(detail.reserve==325 and detail.remaining==17.9 and not mod.status_dirty)
+    mod.bracer_report(now+2.1,snap);assert(mod.status_dirty)
 elseif mode=="status" then
     local calls=0
     local old=json.dump_file

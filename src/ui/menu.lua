@@ -190,6 +190,11 @@ return function(mod)
             if not external then
                 imgui.text(string.format(t.key_hint_boost,bName,pbLabel))
                 imgui.text(string.format(t.key_hint_driver,dName,bName,pdLabel))
+                if mod.bracer_profiles and p and (p.wp_type==9 or p.wp_type==10) and cfg.enable_driver_hotkey~=false then
+                    local hint=cfg.language=="zh" and "收刀时单按 %s，先拔刀，招式发动后扣一格。"
+                        or "While sheathed, tap %s to draw. One stock is spent when the attack starts."
+                    imgui.text(string.format(hint,dName))
+                end
             end
         elseif ui.tab==2 then
             if not external and mod.hotkey and mod.hotkey.draw and mod.hotkey.draw(t) then

@@ -47,15 +47,18 @@ do
         end
         if not id or profiles[id].external then return end
         local hud,arm=mod.stats.native_hud.state,mod.stats.bracer_model.state
-        if now<nextReport and info.serial==s.serial and info.phase==s.phase and info.hud==hud
-            and info.arm==arm and info.visible==s.visible and info.paused==s.paused and info.in_tent==s.in_tent then return end
-        nextReport=now+2
+        -- A different module may flush its status between periodic reports.
+        -- Keep the snapshot in step with the HUD without adding disk writes.
+        local quiet=now<nextReport and info.serial==s.serial and info.phase==s.phase and info.hud==hud
+            and info.arm==arm and info.visible==s.visible and info.paused==s.paused and info.in_tent==s.in_tent
         info.serial=s.serial;info.phase=s.phase
         info.hud=hud;info.arm=arm;info.arm_owner=arm=="external" and "external" or "shared"
         info.degraded=hud=="catalog_unavailable" or hud=="failed" or arm=="fault"
         info.cost=s.cost;info.capacity=s.cost*3;info.reserve=s.reserve*s.cost;info.stocks=s.ready_stocks
         info.remaining=s.remaining;info.duration=s.duration
         info.visible=s.visible;info.in_tent=s.in_tent;info.paused=s.paused
+        if quiet then return end
+        nextReport=now+2
         mod.status_dirty=true
     end
 

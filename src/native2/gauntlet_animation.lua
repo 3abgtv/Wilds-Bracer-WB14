@@ -18,14 +18,22 @@ do
     local active,activeId
     local file="wb14_native2_animation.json"
     local prefs={}
-    local ok,saved=pcall(json and json.load_file,file)
-    if ok and type(saved)=="table" then
-        for id,choice in pairs(saved) do
-            if type(id)=="string" and id:match("^wp%d%d$") and choice=="common" then
-                prefs[id]=choice
+    local loaded=false
+    local function load_preferences()
+        if loaded then return end
+        loaded=true
+        local ok,saved=pcall(json and json.load_file,file)
+        if ok and type(saved)=="table" then
+            for id,choice in pairs(saved) do
+                if type(id)=="string" and id:match("^wp%d%d$") and choice=="common" then
+                    prefs[id]=choice
+                end
             end
         end
     end
+    -- The observer SDK exposes preferences before a weapon registers. In the
+    -- player, only switchable providers need to read this optional file.
+    if not mod.bracer_profiles then load_preferences() end
     local function provider(value)
         return type(value)=="table" and type(value.ready)=="function"
             and type(value.set_enabled)=="function"
@@ -41,10 +49,12 @@ do
         common=adapter
     end
     function api.preference(id)
+        if provider(registry[id]) then load_preferences() end
         return prefs[id] or "auto"
     end
     function api.prefer(id,choice)
         if registry[id]==nil or (choice~="common" and choice~="auto") then return false end
+        load_preferences()
         local prev=prefs[id]
         prefs[id]=choice=="common" and choice or nil
         local wrote,result=pcall(json and json.dump_file,file,prefs)
@@ -109,9 +119,9 @@ do
         if not id or registry[id]==nil then return end
         local zh=mod.cfg.language~="en"
         local own=registry[id]
-        if own then
+        if own and (not mod.bracer_profiles or provider(own)) then
             local title=zh and "关闭武器自带护腕动画，改用 L0 通用动画" or "Replace weapon bracer animation with L0"
-            local changed,value=imgui.checkbox(title.."###WB14_ArmSource_"..id,prefs[id]=="common")
+            local changed,value=imgui.checkbox(title.."###WB14_ArmSource_"..id,api.preference(id)=="common")
             if changed then
                 st.save_error=not api.prefer(id,value and "common" or "auto")
             end
