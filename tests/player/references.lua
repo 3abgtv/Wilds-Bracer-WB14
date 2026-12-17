@@ -1,6 +1,11 @@
 -- Supply the validity, count and attachment APIs the player requires.
 -- The older harness has no notion of HUD instance identity.
 local layerCount,layerReads=1,0
+enumVals["app.PlayerKey.PAD.ATTACK_SP_B"]=3
+-- A physical Z looked like three buttons on the merged stream only.
+local function set_driver_echo(on)
+    mergedState[0]=on;mergedState[1]=on;mergedState[3]=on
+end
 -- The normal simulated scene is explicitly unpaused. Missing values are unsafe.
 inTentFlag=false
 function pmObj:get_field(k) if k=="_IsCurrentFramePause" then return false end end

@@ -18,15 +18,21 @@ do
                 st.submitted=st.submitted+1;state("submitted")
             else state("spiral_rejected") end
         end
+        local function competing(input)
+            local edge=input.edge
+            return edge.dodge or edge.special or edge.primary or edge.secondary or edge.boost
+        end
         function p.step_draw(now,short)
             local input=mod.input
             if input.edge.driver and input.peek()=="driver" then p.state.driver_input=input.buf end
             if not pending then return false end
             local r=pending
+            local key=mod.hotkey
+            local invalid_key=r.manual and (mod.cfg.enable_driver_hotkey==false or key.capture
+                or key.release_required or key.get("driver_key",p.id)~=r.key or key.conflict("driver_key",p.id))
             if now-r.start>2.5 or now<r.start or mod.stats.player.generation~=r.generation
                 or mod.boost.state.serial~=r.serial or not mod.input_weapon_is_current(mod.cache.hunter)
-                or input.is_ui_open() or input.edge.dodge or input.edge.primary or input.edge.secondary
-                or input.edge.special or input.edge.boost or input.peek()=="boost" then
+                or invalid_key or input.is_ui_open() or competing(input) or input.peek()=="boost" then
                 p.cancel_draw("interrupted");return true
             end
             input.consume("driver")
@@ -46,6 +52,10 @@ do
             local manual=mod.input.buf~=nil and p.state.driver_input==mod.input.buf
             p.state.driver_input=nil
             mod.input.consume("driver")
+            if not drawn and manual and not mod.input.edge.pad_driver and not mod.input.edge.kbm_chord
+                and competing(mod.input) then
+                state("interrupted");return true
+            end
             if not p.ready or mod.motion_player.pending or mod.motion_player.active
                 or not mod.input_weapon_is_current(mod.cache.hunter)
                 or ((manual or not mod.boost.is_active()) and not mod.boost.can_activate()) then
@@ -54,7 +64,7 @@ do
             if drawn then submit(manual);return true end
             local entering=short=="cWpOn"
             pending={start=now,entered=entering,generation=mod.stats.player.generation,
-                serial=mod.boost.state.serial,manual=manual}
+                serial=mod.boost.state.serial,manual=manual,key=manual and mod.hotkey.get("driver_key",p.id)}
             st.requests=st.requests+1;st.from=short;state("drawing")
             if not entering and not request_carrier("cWpOn") then p.cancel_draw("rejected") end
             return true

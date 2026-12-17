@@ -1,11 +1,11 @@
 # L0 SDK 2.0.0-rc.3 开发验收
 
-本次在 [rc.2 的 ab95ebb](https://github.com/OranImp/Wilds-Bracer-WB14/commit/ab95ebb9c1ac019308fd9d3df4d4a6227d9749d1) 上接入 [#9 的引用与切换保护](P0_SAFETY.md)，并针对 [3abgtv 的 PR #8](https://github.com/OranImp/Wilds-Bracer-WB14/pull/8) 增加双刀诊断。**rc.3 是开发候选，已完成离线验证，尚未进行本版实机验收。**
+本次在 [rc.2 的 ab95ebb](https://github.com/OranImp/Wilds-Bracer-WB14/commit/ab95ebb9c1ac019308fd9d3df4d4a6227d9749d1) 上接入 [#9 的引用与切换保护](P0_SAFETY.md)，并针对 [3abgtv 的 PR #8](https://github.com/OranImp/Wilds-Bracer-WB14/pull/8) 增加双刀诊断。**rc.3 是开发候选。** 玩家版完成了部分单人验收，[收刀 Z 的后续修复](L0_PLAYER.md#验收记录与剩余项目)仍待复测。两种只读 SDK 的构建结果未受这次修复影响。
 
 | 需求 | 已实现 | 仍需确认 |
 |---|---|---|
 | 没有增幅字段时观察动作 | [独立诊断回调](../bench/CONTRACT.md#独立诊断回调)记录按键、姿势和字段可见性。原观察器保持原触发条件。 | 同一游戏版本加载完整 1.15 前后的实际字段与类型。 |
-| 确认请求与扣费 | [玩家 SDK](PLAYER_SDK.md)接入盾斧手势、剑、斧以及操虫棍手势和付费大车轮。 | 盾斧拔刀连续 G、收刀 Z、跨武器和长期稳定性。 |
+| 确认请求与扣费 | [玩家 SDK](PLAYER_SDK.md)接入盾斧手势、剑、斧以及操虫棍手势和付费大车轮。盾斧拔刀静止连续 G 已通过。 | 两把武器收刀 Z、盾斧拒绝输入、完整跨武器切换和长期稳定性。 |
 | 生成器、迁移、构建和 CI | [开发指南](../bench/GUIDE.md)覆盖新建、按需启用诊断、升级旧清单、拒绝错误归属和资源冲突。 | 本地模拟无法替代 GitHub 对提交的实际 CI。 |
 | 双刀与后续武器 | 保留[双刀原模块](../src/native2/weapons/wp02_dual_blades.lua)及[原测试](../tests/wp02.lua)。新增独立诊断示例。另用临时空槽验证生成器。 | 双刀专属动作和付费仍缺证据。其余 10 个槽位按[登记表](registry/weapons.csv)认领。 |
 

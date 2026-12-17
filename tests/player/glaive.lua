@@ -24,7 +24,12 @@ end
 local function draw_start()
     weaponDrawn=false;curActionShort="cIdle";curActionCat=0;curActionIdx=1
     keyState[90]=false;tick(2,.016)
+    if echo_case=="same" then set_driver_echo(true) end
+    if mode=="first_mouse" then keyState[1]=true
+    elseif mode=="first_dodge" then keyState[32]=true
+    elseif mode=="first_pad" then padState[0]=true end
     keyState[90]=true;tick(1,.016)
+    if echo_case then set_driver_echo(true) end
 end
 local function idle()
     mod.motion_player.stop("test",false)
@@ -38,19 +43,34 @@ if mode=="drawn" then
     assert(draw==0 and spiral==1 and s.serial==0)
 else
     draw_start()
-    assert(draw==(mode=="empty" and 0 or 1) and spiral==0 and s.serial==0 and s.remaining==0)
+    local no_draw=mode=="empty" or mode:find("^first_")
+    assert(draw==(no_draw and 0 or 1) and spiral==0 and s.serial==0 and s.remaining==0)
     if mode=="swap" then wpType=3
     elseif mode=="tent" then inTentFlag=true
     elseif mode=="interrupt" then curActionShort="cDamaged"
     elseif mode=="dodge" then keyState[32]=true
+    elseif mode=="mouse" then keyState[2]=true
+    elseif mode=="pad" then padState[0]=true
+    elseif mode=="guard" then mergedState[2]=true
+    elseif mode=="key_off" then mod.cfg.enable_driver_hotkey=false
+    elseif mode=="key_changed" then mod.hotkey.set("driver_key",88,p.id)
+    elseif mode=="key_conflict" then mod.hotkey.game_map={[90]="ATTACK_00"}
     elseif mode=="menu" then menuOpen=true
     elseif mode=="disabled" then mod.cfg.enabled=false
     elseif mode=="no_layer" then layerCount=0
     elseif mode=="stale" then staleFrameOnChange=true;motionFrame=240
     elseif mode=="no_pose" then layerObj.reject=true end
-    if mode~="timeout" and mode~="rejected" and mode~="empty" then weaponDrawn=true end
+    if mode~="timeout" and mode~="rejected" and not no_draw then weaponDrawn=true end
     tick(1,.016)
     assert(s.serial==0,"draw alone was charged")
+    if echo_case and (mode=="stowed" or mode=="empty") then
+        assert(mod.stats.driver_input.samples>0 and not evalCmd(112,true))
+        if echo_case=="tap" then
+            keyState[90]=false;tick(1,.016)
+            assert(not mod.input.edge.primary and not mod.input.edge.secondary)
+            set_driver_echo(false)
+        end
+    end
 end
 tick(36,.016)
 if mode=="drawn" or mode=="stowed" or mode=="restart" or mode=="ordinary" then

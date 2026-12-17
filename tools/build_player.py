@@ -29,7 +29,7 @@ MODULES = (
     "core/native", "core/d2d_guard", "core/hotkey", "core/config",
     "player/profiles", "player/session", "core/motion_banks", "core/vfx_sfx",
     "core/diagnostics", "core/combat_rules", "core/presentation", "core/weapon_host",
-    "core/boost_audio", "core/command_result", "core/input", "core/dodge_delay",
+    "core/boost_audio", "core/command_result", "core/input", "core/dodge_delay", "player/driver_input",
     "core/motion_player", "boost/state", "combat/damage", "combat/offset",
     "ui/locales", "ui/catalog115", "player/surface", "player/hud", "ui/menu",
     "native2/gauntlet_animation", "native2/bracer_model", "player/animation",
@@ -127,6 +127,24 @@ def player_effects(body):
     ])
 
 
+def player_input(body):
+    """Limit Z filtering to this player. Keep the observer and 1.x samplers unchanged."""
+    clear = "    function inp.clear()\n"
+    frame = "    function inp.update()\n"
+    ui = "        if not mod.cfg.enabled or isRefMenu or isStandalone or (mod.hotkey and mod.hotkey.capture) then\n"
+    buffered = "        local ct=inp.cmd_types and inp.cmd_types[kind]\n"
+    buttons = "        local pad_l3=vkey_on(pad,idx.l3)\n"
+    return cb.edit(body, [
+        (clear, clear + "        mod.driver_input.clear()\n"),
+        (frame, frame + "        mod.driver_input.begin_frame()\n"),
+        (ui, ui + "            mod.driver_input.clear()\n"),
+        (buffered, '        if (kind=="primary" or kind=="secondary") and mod.driver_input.matches() then return false end\n'
+         + buffered),
+        (buttons, "        primary_down,secondary_down=mod.driver_input.sample(primary_down,secondary_down,merged,pad)\n"
+         + buttons),
+    ])
+
+
 def host():
     adapters = player_registry.load(VERSION,ROOT)
     if cb.sha(source(NATIVE).encode("utf8")) != NATIVE_SHA:
@@ -135,6 +153,20 @@ def host():
               "local function initialize_runtime()"]
     for name in MODULES:
         body = source(name)
+        if name == "core/input":
+            body = player_input(body)
+        if name == "core/command_result":
+            # Retain the cold path for the default 1.15 profile. Any future
+            # third handler automatically falls back to the generic router.
+            body = cb.edit(body, [
+                ('#cr.handlers==1 and cr.handlers[1].label=="dodge_delay"',
+                 '#cr.handlers==2 and cr.handlers[1].label=="driver_input"\n'
+                 '                    and cr.handlers[2].label=="dodge_delay" and not mod.driver_input.interested(cmd)'),
+            ])
+        if name == "core/weapon_host":
+            receipt = 'type(e.driver115.owns_receipt)~="function"'
+            body = cb.edit(body, [(receipt, receipt + '\n                    or type(e.driver115.can_queue)~="function"'
+                                  ' or type(e.driver115.blocks_fallback)~="function"')])
         if name == "player/weapon_sdk":
             body = cb.edit(body, [("-- PLAYER_ROUTE_TABLE", player_registry.lua_routes(adapters))])
         if name == "core/config":
@@ -200,7 +232,23 @@ def draw_driver(text):
     entry = "    function boost.inputs(input,sample_only)\n"
     claim = "        local key_down=modifier and not boost.key_down and not pad_conflict\n"
     blocked = '            or not mod.cache.hunter or not input or menu or input:get_field("_SealAll")==true then\n'
+    pad = "        local pad=boost.controller_input()\n"
+    extra = "        if owner.input_resync then\n"
+    capture = "            mod.dismount_input.capture(boost.intent)\n            mod.axe_wound.capture(boost.intent)\n"
+    defer = "            if boost.pad_chord.defer(category,index,method)then\n"
+    dispatch = ("        if not eligible then return end\n"
+                "        if boost.perform(b)then storage.cb_boost_request_result=true;return sdk.PreHookResult.SKIP_ORIGINAL end\n")
     edits = [
+        (pad, pad + "        if light and heavy and mod.wb14.driver_input.shield(input,pad) then light=false;heavy=false end\n"),
+        (extra, "        if mod.wb14.driver_input.shield(input) then return false end\n" + extra),
+        (capture, "            if fresh_driver and not mod.driver115.can_queue(boost.intent.mode) then boost.intent=nil\n"
+         "            else\n" + capture.replace("            mod.", "                mod.") + "            end\n"),
+        # The existing legal cancel window and successful redirects have priority.
+        # Filter only the voluntary fallthrough after a missing or rejected ticket.
+        (defer, "            local stop=mod.driver115.blocks_fallback(category,index,storage)\n"
+         "            if stop then return stop end\n" + defer),
+        (dispatch, "        if eligible and boost.perform(b)then storage.cb_boost_request_result=true;return sdk.PreHookResult.SKIP_ORIGINAL end\n"
+         "        return mod.driver115.blocks_fallback(category,index,storage)\n"),
         (entry, source("player/wp09_draw") + "\n" + entry + "        if mod.driver115.requesting then return end\n"),
         ("    function boost.request(args,storage,method)\n",
          "    function boost.request(args,storage,method)\n"
@@ -293,7 +341,8 @@ def charge_blade(data):
         ("mod.wb14=_G.WB14_HOST\n",
          "mod.wb14=_G.WB14_HOST\n"
          'assert(mod.wb14 and mod.wb14.checked_layer and mod.wb14.checked_item and mod.wb14.player_attached '
-         'and mod.wb14.input_weapon_is_current and mod.wb14.weapon_sdk '
+         'and mod.wb14.input_weapon_is_current and mod.wb14.driver_input and mod.wb14.driver_input.shield '
+         'and mod.wb14.weapon_sdk '
          'and mod.wb14.weapon_sdk.version==mod.wb14.VERSION and mod.wb14.VERSION=="'
          + VERSION + '","WB14 L0 player mismatch")\n'
          "mod.player_version=mod.wb14.VERSION\nlocal wb14_entry_proof={}\n"),

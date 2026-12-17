@@ -69,6 +69,35 @@ do
         local ok,matches=pcall(current,h,s)
         return ok and matches==true
     end
+    -- Drop a rejected single-key attempt at the time of the press. It must
+    -- not survive a recharge or a change of enabled techniques.
+    function d.can_queue(mode)
+        return boost.available() and ready(mode)
+    end
+    -- Three voluntary stock transitions observed after a rejected Z on
+    -- Build 26623353. Do not suppress a different attack, forced reaction,
+    -- our own carrier or a real manual follow-up.
+    local branches={
+        [5]={name="cSwordDoubleSlash",motion=366,target=7},
+        [7]={name="cSwordShieldAttack",motion=368,target=35},
+        [36]={name="cAxeDischargeSlash",motion=517,target=38},
+    }
+    function d.blocks_fallback(category,index,storage)
+        local s=boost.current_state
+        local path=s and branches[s.index]
+        if not path or category~=2 or index~=path.target or s.category~=2
+            or s.bank~=20 or s.motion~=path.motion or type(s.action)~="string"
+            or s.action:match("([^.]+)$")~=path.name then return end
+        local h=mod.cache.hunter
+        if not owner(h) or not host.driver_input.matches() or not pose_matches(h,s)
+            or not d.bound() or boost.current_state~=s then return end
+        if boost.intent and boost.intent.single then boost.intent=nil end
+        local trace=host.stats.driver_input
+        trace.branches=trace.branches+1
+        trace.last_branch=index
+        storage.cb_boost_request_result=false
+        return sdk.PreHookResult.SKIP_ORIGINAL
+    end
     local function eligible(h,w,s)
         return s and not s.no_draw and owner(h) and host.live(w) and host.same(w,host.cache.handling)
             and host.cfg.enable_driver_hotkey~=false and not mod.hotkey.driver_conflict()
