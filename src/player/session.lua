@@ -104,6 +104,7 @@ do
     end
     local function invalidate_commands(prev)
         stats.generation=stats.generation+1
+        mod.weapon_sdk.invalidate()
         mod.command_result.invalidate()
         cleanup("damage.release",mod.damage.release)
         cleanup("input.clear",mod.input.clear)
@@ -120,6 +121,7 @@ do
         -- Retire commands before a hosted stop can call back into the game.
         if keep~=nil then cleanup("boost.leave",mod.boost.leave,prev,keep) end
         cleanup("fx.stop",mod.bracer_fx.stop)
+        cleanup("glaive.stop",mod.glaive_cues.release)
         cleanup("arm.release",mod.release_bracer)
         if prev then
             if prev.on_teardown then cleanup("leave."..prev.id,prev.on_teardown,mod,reason) end

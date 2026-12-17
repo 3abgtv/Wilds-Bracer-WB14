@@ -53,12 +53,14 @@ return function(mod)
         return (s.phase=="inactive" or (restart==true and s.phase=="active" and s.remaining>0))
             and s.reserve+1e-6>=stock_cost(s)
     end
-    function policy.pay(s,rate,reason,restart)
+    function policy.pay(s,rate,reason,restart,permit)
+        if mod.weapon_sdk and not mod.weapon_sdk.authorize(s,permit) then return false end
         if not policy.can_pay(s,restart) then return false end
         s.reserve=math.max(0,s.reserve-stock_cost(s))
         s.duration=(units(s).boost_seconds or 25.0)*(mod.valid(rate) and rate>=1 and rate<=4 and rate or 1)
         s.remaining=s.duration;s.phase="active";s.tail_unit=nil;s.tail_elapsed=0
         s.serial=(s.serial or 0)+1;s.reason=reason
+        if mod.weapon_sdk and permit then mod.weapon_sdk.paid(s,permit) end
         return true
     end
     function policy.advance(owner,dt,token,finite,retain)
@@ -128,12 +130,12 @@ return function(mod)
         return mod.cfg.enabled and not b.paused and not b.in_tent and policy.can_pay(b.state,true)
     end
 
-    function b.activate(reason,refreshIfActive)
+    function b.activate(reason,refreshIfActive,permit)
         local p=hosted();if p then return p.set_boost(true) end
         if not mod.cfg.enabled then return false,"disabled" end
         if not b.can_activate() then return false,"unavailable" end
         local _,prolongRate=b.skill_rates(true)
-        if not policy.pay(b.state,prolongRate,reason or "activated",true) then return false end
+        if not policy.pay(b.state,prolongRate,reason or "activated",true,permit) then return false end
         st.activations=st.activations+1
         local plugin=mod.active_plugin
         if plugin and plugin.on_boost_start then pcall(plugin.on_boost_start,mod) end

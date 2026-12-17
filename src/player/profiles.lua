@@ -5,7 +5,7 @@ do
     local profiles={
         wp03={owner="Ascendance-1.15",external=true,hud="native",arm="native"},
         wp09={owner="WB14",hud="catalog",arm="baseline"},
-        wp10={owner="L0-115",hud="catalog",arm="off",dev=ig},
+        wp10={owner="L0-115",hud="catalog",arm="off",audio="shared",dev=ig},
     }
     mod.bracer_profiles=profiles
     mod.bracer_native=ig
@@ -22,9 +22,12 @@ do
             assert(p.external_hud and p.external_gauntlet and p.hosted and not p.engine)
         else
             assert(profile.hud=="catalog" and not p.external_hud)
-            -- The existing model adapter requires this marker to keep the
-            -- historical IG audio/renderer disabled. It never owns the mesh.
-            if profile.arm=="off" then p.external_gauntlet=true end
+            -- The model adapter uses this marker to retire the old renderer.
+            -- Arm audio and forearm effects have their own ownership checks.
+            if profile==profiles.wp10 then
+                p.external_gauntlet=true
+                mod.glaive_cues.attach(p)
+            end
         end
         p.bracer=profile
     end

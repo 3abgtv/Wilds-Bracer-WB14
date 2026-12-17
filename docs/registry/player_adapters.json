@@ -1,0 +1,30 @@
+{
+  "sdk": "2.0.0-rc.3",
+  "adapters": [
+    {
+      "id": "wp09",
+      "permissions": ["observe", "request", "confirm"],
+      "hud": "GUI025000",
+      "bracer_animation": "prefer_weapon",
+      "routes": {"neutral": "boost", "sword": "driver", "axe": "driver"},
+      "resources": {
+        "motion": [9320, 9321, 9322, 9323, 9324, 9325, 9326, 9330, 9331, 9332, 9333, 9334, 9335],
+        "sound": [1055120695, 65114125, 3265276841],
+        "effect": [
+          "natives/stm/art/vfx/effecteditor/player/pl_cm/pl_gauntlet/11_pl_gauntlet_001",
+          "natives/stm/art/vfx/effecteditor/player/pl_cm/pl_gauntlet/11_pl_gauntlet_020"
+        ]
+      },
+      "evidence": [{"bank": 9320, "motion": 519}]
+    },
+    {
+      "id": "wp10",
+      "permissions": ["observe", "request", "confirm"],
+      "hud": "GUI025000",
+      "bracer_animation": "prefer_weapon",
+      "routes": {"gesture": "boost", "spiral": "driver"},
+      "resources": {"motion": [9600], "sound": [], "effect": []},
+      "evidence": [{"bank": 9600, "motion": 8}, {"bank": 9600, "motion": 24}]
+    }
+  ]
+}

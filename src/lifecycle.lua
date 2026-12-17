@@ -41,6 +41,7 @@ return function(mod)
         end
         run("pause",mod.boost.observe_pause)
         run("input",mod.input.update)
+        if mod.weapon_sdk then run("weapon_sdk.sync",mod.weapon_sdk.sync) end
         if mod.bracer_profiles and (not mod.active_plugin or not mod.cfg.enabled or mod.boost.paused or mod.boost.in_tent) then
             mod.input.buf=nil;mod.input.pending_boost=nil;mod.input.clear_ex_window()
             if mod.active_plugin and mod.active_plugin.cancel_draw then mod.active_plugin.cancel_draw("interrupted") end

@@ -2,16 +2,24 @@
 
 新插件从 [L0 观察 SDK](GUIDE.md) 接入。此页用于回归已有路径。请在目标检出目录运行配套工具，避免混用不同分支的生成器。
 
-## 玩家版 2.0.0-rc.2
+## 玩家版 2.0.0-rc.3
+
+[玩家 SDK](../docs/PLAYER_SDK.md)核对武器、会话、原序号、动作路线和一次性付款。`python -B tests/check_weapon_sdk.py` 检查两把武器的授权与拒绝，持有固定公开包时追加 `--release <zip>` 验证实际盾斧回调。
 
 [玩家版](../docs/L0_PLAYER.md)沿用盾斧专属引擎、虫棍动作与完整太刀 1.15。`python -B tests/check_player.py` 模拟三种起始武器。`--release <zip>` 另用校验过的公开包测试实际盾斧引擎，`--hud02 <zip> --ascendance <FMM>` 核对本地完整包和两脚本更新。单独记录原生护腕、计时、重开和恢复验证。禁止使用旧太刀作为替代。
 
 按默认键分别检查 G 直接增幅和 Z 增幅出招。盾斧收刀 Z 必须先观察到实际拔刀，再由剑或斧的招式回执结算。只看到开启动作、格数减少或特效出现均不足以认定通过。覆盖旧动作引用、改变武器或改键、请求被拒、长按、重复输入和储备不足。保留 CB07 独立用例作为历史基线，不把它的收刀 Z 结果计入玩家版验收。
 
+[虫棍音画回归](../tests/player/wp10_cues.lua)从正常输入触发，核对开启与到期的声音事件、前臂 001 与 020、重复回调、两种载入顺序及切换清理。用失效模板、访问前缩短的资源槽、外部接管和不同对象的回调验证拒绝路径。模拟器不能确认实际音量、颜色或帧同步，实机记录请注明进场武器及 F9 开关状态。
+
+复现收刀 Z 时，要同时记录物理键、合并虚拟输入和独立手柄输入。只模拟键盘按下无法覆盖 Build 26623353 的故障。[输入用例](../tests/player/driver_input.lua)验证额外攻击信号、松键、真实攻击和失效引用。[盾斧派生用例](../tests/player/wp09_input.lua)使用打包的盾斧脚本，检查合法接招优先、无豆和请求拒绝。条件与实机边界见 [P0 记录](../docs/P0_SAFETY.md)。
+
 ## 原生观察包
 
 ```powershell
 python -B tests/check_l0_sdk.py
+python -B tests/check_sdk_diagnostics.py
+python -B bench/wb.py inspect wp02
 python -B bench/kit.py audit
 python -B build.py --l0-sdk
 ```

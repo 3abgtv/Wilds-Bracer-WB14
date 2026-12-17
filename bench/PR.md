@@ -9,6 +9,8 @@
 |---|---|---|
 | SDK、资源与清单 | `bench/kit.py audit` | |
 | 新武器观察回调 | `bench/wb.py check wpNN` | |
+| 独立诊断 | `tests/check_sdk_diagnostics.py`，注明默认轮询或 EntryTrace、1.15 加载情况、前后帧及未配对原因 | |
+| 受信武器请求 | `tests/check_weapon_sdk.py`，注明实际动作进入点、拒绝、提前付款、重复和中断 | |
 | 输入与动作样本 | G、Z、收刀、序号变化、空动作层、切换与引用失效 | |
 | 实际 L0 包及三种起始武器 | `build.py --l0-sdk`、`tests/check_l0_sdk.py` | |
 | 生成器与旧接口拒绝 | `bench/selftest.py --l0` | |

@@ -26,9 +26,11 @@ jobs:
           python -B bench/kit.py audit
           python -B bench/selftest.py --l0
           python -B build.py --l0-sdk
+          python -B build.py --l0-sdk --trace-entry
       - name: Test native L0 and 1.15 observer without hosted Long Sword
         run: |
           python -B tests/check_l0_sdk.py
+          python -B tests/check_sdk_diagnostics.py
           python -B tests/check_cb07.py
           python -B bench/wb.py existing l0
       - name: Fetch pinned public baseline
@@ -36,7 +38,10 @@ jobs:
           curl --fail --location --retry 3 --max-time 150 -o "$RUNNER_TEMP/base.zip" https://github.com/OranImp/Wilds-Bracer-WB14/releases/download/v1.2.2-test/WB14-AllWeapons-Fluffy.zip
           echo "39ae5c6499bdfbb690587a033cc3b86633c7cd614bf1b28e94a6c77e873ee806  $RUNNER_TEMP/base.zip" | sha256sum -c -
       - name: Test the L0 player host, gauntlet safety and Charge Blade engine
-        run: python -B tests/check_player.py --release "$RUNNER_TEMP/base.zip"
+        run: |
+          python -B tests/check_sdk_readiness.py --release "$RUNNER_TEMP/base.zip"
+          python -B tests/check_weapon_sdk.py --release "$RUNNER_TEMP/base.zip"
+          python -B tests/check_player.py --release "$RUNNER_TEMP/base.zip"
       - name: Test Charge Blade and Insect Glaive compatibility only
         run: |
           python -B bench/selftest.py "$RUNNER_TEMP/base.zip" --l0

@@ -18,14 +18,21 @@ return function(mod)
         end
     end
 
+    -- Validate native references before following the observer's ownership chain.
+    local function checked(o)
+        if not mod.observe_only or type(o)~="userdata" then return o end
+        local ok,valid=pcall(sdk.is_managed_object,o)
+        if ok and valid==true then return o end
+    end
     local function read_handling(hunter)
+        hunter=checked(hunter)
         if not hunter then return nil,nil end
         local okM,isMaster=pcall(function() return hunter:call("get_IsMaster") end)
         local okU,isUser=pcall(function() return hunter:call("get_IsUserControl") end)
         if not (okM and isMaster and okU and isUser) then return nil,nil end
         local okW,wpType=pcall(function() return hunter:call("get_WeaponType") end)
         local okH,handling=pcall(function() return hunter:call("get_WeaponHandling") end)
-        return (okW and wpType or nil),(okH and handling or nil)
+        return (okW and wpType or nil),(okH and checked(handling) or nil)
     end
 
     local function readable_action_object(o)
@@ -47,11 +54,13 @@ return function(mod)
         local okA,act=pcall(function() return ctrl:call("get_CurrentAction") end)
         if not okA or not readable_action_object(act) then return nil,nil,nil,nil end
         local cat,idx=-1,-1
+        if not readable_action_object(ctrl) then return nil,nil,nil,nil end
         local okId,aid=pcall(function() return ctrl:call("get_CurrentActionID") end)
         if okId and aid then
             pcall(function() cat=aid._Category or sdk.get_native_field(aid,sdk.find_type_definition("ace.ACTION_ID"),"_Category") or -1 end)
             pcall(function() idx=aid._Index or sdk.get_native_field(aid,sdk.find_type_definition("ace.ACTION_ID"),"_Index") or -1 end)
         end
+        if not readable_action_object(act) then return nil,nil,nil,nil end
         local name=mod.typename(act) or ""
         local short=name:match("([^.]+)$") or name
         return act,cat,idx,short
@@ -95,23 +104,23 @@ return function(mod)
     end
 
     function mod.sync_player()
-        local pm=sdk.get_managed_singleton("app.PlayerManager")
-        local p=pm and pm:call("getMasterPlayer")
-        local hunter=p and p:call("get_Character")
+        local pm=checked(sdk.get_managed_singleton("app.PlayerManager"))
+        local p=pm and checked(pm:call("getMasterPlayer"))
+        local hunter=p and checked(p:call("get_Character"))
         local wpType,handling=read_handling(hunter)
         local c=mod.cache
         c.pm=pm
 
-        if not hunter or wpType==nil then
+        if not hunter or wpType==nil or (mod.observe_only and not handling) then
             mod.boost.leave(mod.active_plugin,false)
             if mod.active_plugin then mod.teardown_active("no_hunter") end
             mod.cache={}
             return false
         end
 
-        local go=p:call("get_Object")
+        local go=checked(p:call("get_Object"))
         local motType=sdk.typeof("via.motion.Motion")
-        local motion=go and motType and go:call("getComponent",motType) or nil
+        local motion=go and motType and checked(go:call("getComponent",motType)) or nil
         -- Observers inspect layer zero locally only after validating the layer count.
         local layer=not mod.observe_only and motion and motion:call("getLayer",0) or nil
         local weapon=hunter:call("get_Weapon")

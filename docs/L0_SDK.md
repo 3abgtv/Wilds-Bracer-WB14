@@ -1,14 +1,18 @@
-# WB14 L0 观察 SDK 2.0.0-rc.2
+# WB14 L0 观察 SDK 2.0.0-rc.3
 
 本版用于开发和离线验证。独立构建只含版本说明和一份观察脚本。请勿叠装到已有 WB14 环境。太刀仍由完整 Ascendance 1.15 负责，仓库不分发其引擎或资源。
 
+先看[SDK 验收和双刀复核](SDK_COMPLETION.md)，区分读不到原生能力、当前没有请求适配器、真实空储备和旧请求记录。[玩家 SDK](PLAYER_SDK.md)有独立的请求与回执接口，只随玩家宿主编译。观察回调保持只读。
+
 [玩家版 2.0](L0_PLAYER.md) 接入已有的盾斧与操虫棍战斗逻辑，默认关闭闪避延迟，太刀保留可选开关。玩家版不用观察包作为前置。开发新观察器时继续使用本页的接口与命令。
 
-## 从 alpha.2 升级
+## 从 alpha.2 或 rc.2 升级
 
-从最新 `main` 开始开发。清单、生成器、观察脚本和玩家版版本号同为 `2.0.0-rc.2`。旧版清单必须[明确迁移](../bench/GUIDE.md#迁移已有观察器)。保留 `build.py --l0` 和 `tests/check_l0_alpha.py` 两个旧入口，均调用当前 SDK。
+从最新 `main` 开始开发。清单、生成器、观察脚本和玩家版版本号同为 `2.0.0-rc.3`。旧版清单必须[明确迁移](../bench/GUIDE.md#迁移已有观察器)。保留 `build.py --l0` 和 `tests/check_l0_alpha.py` 两个旧入口，均调用当前 SDK。
 
 rc.2 吸收[双刀迁移工作](https://github.com/OranImp/Wilds-Bracer-WB14/pull/6)中的通用动作采样。后续武器可在确认增幅后读取收刀状态、动作短名、类别与编号，以及动画库、编号和帧。跨帧比较必须核对连续性。采样失败只丢弃本次动作字段，不带出游戏对象或缓存旧动作。详见[字段表](../bench/CONTRACT.md)。[双刀 wp02](wp02.md) 已通过该接口接入观察包，保留原作者和迁移历史。当前只记录裂空回避第一段候选，未加入玩家版。
+
+rc.3 另增[独立诊断回调](../bench/CONTRACT.md#独立诊断回调)。显式选择的武器可在无原生能力或未增幅时采集输入和可选姿势。原回调的姿势仍需确认增幅。双刀已启用独立诊断，升级旧清单不会自动开启它。
 
 ## 与盾斧兼容候选的关系
 
@@ -22,14 +26,16 @@ rc.2 吸收[双刀迁移工作](https://github.com/OranImp/Wilds-Bracer-WB14/pul
 
 ```powershell
 python -B build.py --l0-sdk
+python -B bench/wb.py inspect wp02
 python -B tests/check_l0_sdk.py
+python -B tests/check_sdk_diagnostics.py
 python -B bench/wb.py check wp02
 python -B bench/kit.py audit
 python -B bench/wb.py existing l0
 python -B bench/selftest.py --l0
 ```
 
-- 产物为 `dist/WB14-L0-SDK-2.0.0-rc.2.zip`。观察包使用 [SDK 2.0.0-rc.2](../bench/CONTRACT.md)。原有 1.0.0 版 SDK 仅保留历史兼容路径。观察包清单必须与预发布 SDK 精确匹配。
+- 产物为 `dist/WB14-L0-SDK-2.0.0-rc.3.zip`。观察包使用 [SDK 2.0.0-rc.3](../bench/CONTRACT.md)。原有 1.0.0 版 SDK 仅保留历史兼容路径。观察包清单必须与预发布 SDK 精确匹配。
 - [新增武器](../bench/GUIDE.md)使用 `bench/wb.py new wpNN slug`，新增模块自动编入统一观察包。`check wpNN` 直接执行该包的入口。检测到任一旧独立武器包或旧统一包时，观察包自动退出。
 - 直接运行打包后的入口，在 Lua 5.1 和 5.4 分别模拟太刀、盾斧、操虫棍开局。检查切换、暂停、帐篷、失控、卸载、收刀输入观测、禁用或缺失的能力、按键隔离、动画切换失败及恢复。太刀只模拟 1.15 暴露的状态接口，未加载旧太刀。
 - `existing l0` 和 `selftest.py --l0` 另行回归原有盾斧、操虫棍和公共代码。使用经核验的基线 ZIP 时，运行 `python -B bench/wb.py existing l0 --release <zip>`、`python -B bench/selftest.py <zip> --l0` 和 `python -B bench/kit.py pack l0 <zip> --ci`。仅从托管引擎中执行盾斧。只用 `build.py --l0-sdk` 生成本版开发包。
@@ -37,6 +43,10 @@ python -B bench/selftest.py --l0
 [双刀离线用例](../tests/wp02.lua)覆盖双刀开局、四种鬼人闪身、按下沿去重、切换和失效引用。每次提交同时记录基线 SHA 和 SDK 包摘要。
 
 ## 增幅观察和请求
+
+默认包只轮询。`python -B build.py --l0-sdk --trace-entry` 另建 `dist/WB14-L0-SDK-EntryTrace-2.0.0-rc.3.zip`。只有这个包尝试安装一个只读的 `doBaseActionEnter(ace.ACTION_ID)` 计数钩子。找不到精确签名或安装失败时继续轮询，`entry_mode` 标记为 `unavailable`。该路径仅经过离线模拟，实机性能和重入覆盖率待验证。
+
+用 `python -B bench/sdk_status.py status.json --events` 检查保存的状态副本。退出或换武器后可加 `--last` 查看最近结束且有输入的区间。`--compare` 比较两份同武器的记录。详见[字段和动作证据](SDK_COMPLETION.md#记录和对照)。
 
 - 每次 UpdateBehavior 读取原生储备和激活状态。观察器可按更新编号、连续区间和激活序号区分开启、持续、结束与中断。观察中断后首次读到已激活只记录接入，不能追认开启。
 - 非太刀的新按键交给宿主检查。长按不会重复触发，同一更新的组合输入优先识别为驱动。未经验证的请求明确返回 `unavailable`。按键、储备下降和提交成功均不能证明重开。缺少可靠依据时激活序号为空。
@@ -46,7 +56,7 @@ python -B bench/selftest.py --l0
 ## 当前边界
 
 - 启动后等待本地猎人稳定，按武器注册观察器。读取猎人的原生能力、参数、状态变化及 GUI025000 模式。状态文件 `wb14_l0_native2_status.json` 的 `native2.latest` 为当前采样，`native2.events` 最多保存 48 条记录。对象编号只在单次运行内有效。计时对象存在不等于知道剩余时间。
-- F9 为默认设置键，冲突时可自动调整。键鼠与手柄配置独立保存在 `wb14_l0_native2_config.json`，用于识别输入。此次不安装动作钩子，不下发动作，不修改 1.15 的收刀起手、长按松开或派生，不额外扣费或自建计时。
+- F9 为默认设置键，冲突时可自动调整。键鼠与手柄配置独立保存在 `wb14_l0_native2_config.json`，用于识别输入。默认包不安装动作钩子。两个观察包均不下发动作，不修改 1.15 的收刀起手、长按松开或派生，不额外扣费或自建计时。
 - 所有自研武器统一使用新版原生 GUI025000。观察包只读其状态，不加载旧战斗 HUD，也不创建第二份 UI。盾斧、操虫棍仅接入观察，不据采样推断画面可见或跨武器激活成功。
 
 ## 通用护腕动画

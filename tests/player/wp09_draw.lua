@@ -30,6 +30,7 @@ end
 if scenario=="draw_motion_stop" then
     -- The other recorded transition began at 411336 ms, leaving a run.
     o.current_state={category=0,index=11,action="app.PlayerCommonAction.cRunStop",bank=11,motion=51}
+    if echo_case then o.current_state.bank=201;o.current_state.motion=60 end
 elseif scenario=="draw_off" then cb.cfg.axe_boost=false;cb.cfg.sword_boost=false
 elseif scenario=="draw_unready" then cb.stats.axe_boost.ready=false;cb.stats.sword_boost.ready=false end
 bind_pose()
@@ -47,12 +48,17 @@ local function rejected()
     assert(not cb.quick.pending and not cb.axe.pending)
     assert(stat.submitted==0 and calls==(scenario=="attack_reject" and 1 or 0),scenario)
 end
+if echo_case then
+    input=mergedVInput;o.input_command=cmdCtrlObj
+    set_driver_echo(echo_case=="same")
+end
 if scenario=="draw_sample" or scenario=="draw_sample_timeout" then
     press(true,true)
     assert(o.key_pending and drawCalls==0)
     if scenario=="draw_sample_timeout" then now=now+1 end
 end
 press(true)
+if echo_case=="same" then assert(mod.stats.driver_input.shield>0) end
 unchanged()
 if scenario=="draw_empty" or scenario=="draw_sample_timeout" or scenario=="draw_off" or scenario=="draw_unready"
     or scenario=="stale_start" or scenario=="dead_start" then
@@ -61,8 +67,9 @@ end
 assert(drawCalls==1)
 if scenario=="draw_error" or scenario=="draw_reject" then rejected();return end
 assert(d.drawing and stat.state=="drawing" and calls==0)
-local held=scenario=="draw_hold" or scenario=="draw_nested"
+local held=scenario=="draw_hold" or scenario=="draw_nested" or echo_case~=nil
 now=now+.01
+if echo_case then set_driver_echo(true) end
 press(held);unchanged()
 if scenario=="draw_skipped" then stow(false);press(false);rejected();return end
 if scenario=="draw_timeout" then now=now+.5;press(false);rejected();return end
@@ -72,11 +79,19 @@ local function current(name,category,index,bank,motion)
 end
 current("cWpOn",1,0,20,1)
 now=now+.016
+if echo_case then
+    weaponDrawn=true
+    assert(mod.stats.driver_input.shield>0 and not evalCmd(112,true))
+    if echo_case=="tap" then
+        held=false;mod.driver_input.begin_frame()
+    end
+end
 if scenario=="bad_pose" then o.current_state.motion=9 end
 if scenario=="draw_stale_pose" then now=now+.50 end
 press(held)
 if scenario=="bad_pose" or scenario=="draw_stale_pose" then rejected();return end
 assert(d.drawing and d.drawing.entered and calls==0)
+if echo_case=="tap" then set_driver_echo(false);mod.driver_input.begin_frame() end
 unchanged()
 if scenario=="draw_interrupt" then current("cWpOff",1,10,20,2)
 elseif scenario=="draw_pause" then o.paused=true
@@ -89,7 +104,10 @@ elseif scenario=="draw_leaving" then mod.stats.player.leaving=true
 elseif scenario=="draw_new_host" then mod.cache.wp_type=10
 elseif scenario=="draw_attack" then current("cSwordDashSlash",2,2,9324,363)
 elseif scenario=="draw_guard" then o.current_state={category=2,index=19}
-elseif scenario=="draw_dodge" then dodge=true
+elseif scenario=="draw_dodge" then dodge=true;mergedState[7]=true
+elseif scenario=="draw_mouse" then keyState[1]=true
+elseif scenario=="draw_pad" then padState[1]=true
+elseif scenario=="draw_special" then mergedState[2]=true
 elseif scenario=="draw_g" then keyState[71]=true
 elseif scenario=="draw_block" then blocked=true
 elseif scenario=="draw_menu" then cb.wb14_menu=function()return true end
@@ -107,7 +125,8 @@ if not d.drawing then
     local expected={draw_interrupt=true,draw_pause=true,draw_tent=true,draw_disabled=true,draw_conflict=true,
         draw_map_lost=true,draw_rebind=true,draw_leaving=true,draw_new_host=true,draw_attack=true,draw_guard=true,
         draw_dodge=true,draw_g=true,draw_block=true,draw_menu=true,draw_dead=true,draw_swap=true,
-        draw_epoch=true,draw_expire=true,draw_other=true,draw_release=true,draw_serial=true}
+        draw_epoch=true,draw_expire=true,draw_other=true,draw_release=true,draw_serial=true,
+        draw_mouse=true,draw_pad=true,draw_special=true}
     assert(expected[scenario],scenario)
     rejected();return
 end
@@ -159,6 +178,10 @@ assert(scenario=="stowed" or scenario=="draw_hold" or scenario=="draw_sample"
     or scenario=="draw_axe" or scenario=="settle_epoch" or scenario=="settle_area",scenario)
 assert(stat.submitted==1 and stat.route==route and not d.drawing and calls==1)
 local ticket=assert(control.pending)
+local sdkstat=mod.stats.weapon_sdk
+assert(sdkstat.offered==1 and sdkstat.paid==0 and sdkstat.pending==ticket.wb14_receipt.id)
+assert(not o.pay(ticket,route) and not o.pay(ticket,route,true))
+assert(sdkstat.confirmed==0 and sdkstat.paid==0)
 assert(ticket.driver_restart and ticket.boost_serial==initial and ticket.driver_generation==mod.stats.player.generation)
 unchanged()
 press(held);unchanged();assert(calls==1)
@@ -167,6 +190,7 @@ if scenario=="settle_epoch" or scenario=="settle_area" then
     assert(not o.pay(ticket,route));unchanged();return
 end
 confirm_driver()
+assert(not sdkstat.pending and sdkstat.paid==1 and sdkstat.confirmed==1 and sdkstat.last.route==route)
 assert(ledger.serial==initial+1 and ledger.remaining==25 and ledger.reserve==reserve-100 and not o.neutral)
 assert(o.pay(ticket,route) and ledger.reserve==reserve-100)
 press(held);release()

@@ -6,9 +6,11 @@
 
 | 场景 | 入口与版本 |
 |---|---|
-| 新增武器 | `build.py --l0-sdk` 生成 `dist/WB14-L0-SDK-2.0.0-rc.2.zip`。`L0_SDK_VERSION` 与 `L0_VERSION` 同源，运行时 `mod.SDK_VERSION` 和清单必须精确匹配。 |
-| 迁移 alpha.2 | `bench/wb.py migrate wpNN --dry-run` 预览。去掉预览参数写清单，再运行 `check wpNN` 和 `audit`。详见[迁移步骤](GUIDE.md#迁移已有观察器)。 |
+| 新增武器 | `build.py --l0-sdk` 生成 `dist/WB14-L0-SDK-2.0.0-rc.3.zip`。`L0_SDK_VERSION` 与 `L0_VERSION` 同源，运行时 `mod.SDK_VERSION` 和清单必须精确匹配。 |
+| 迁移 alpha.2 或 rc.2 | `bench/wb.py migrate wpNN --dry-run` 预览。去掉预览参数写清单，再运行 `check wpNN` 和 `audit`。详见[迁移步骤](GUIDE.md#迁移已有观察器)。 |
 | 双刀 wp02 | `bench/wb.py check wp02` 运行[裂空回避候选](../docs/wp02.md)的打包入口检查。使用观察 SDK，读取新版 GUI025000 模式。 |
+| 无提供方诊断 | `bench/wb.py inspect wp02` 查看接入。`tests/check_sdk_diagnostics.py` 验证输入、帧序列、回退和[PR #8 复核](../docs/SDK_COMPLETION.md)。 |
+| 受信动作和付款 | 先查[玩家 SDK](../docs/PLAYER_SDK.md)，再运行 `tests/check_weapon_sdk.py`。观察清单不能声明战斗权限。 |
 | 旧兼容回归 | `bench/wb.py existing l0` 仅覆盖 wp09、wp10 的 1.x 路径，原 `SDK_VERSION = "1.0.0"`。 |
 | 盾斧 CB07 | `tests/check_cb07.py` 可离线模拟。持有指定 HUD02 输入包时可运行[脚本集成回归](../docs/CB07.md)。 |
 | [L0 玩家版](../docs/L0_PLAYER.md) | `tests/check_player.py --release <zip>` 检查实际盾斧脚本和宿主。`build.py --l0-player <zip>` 生成独立玩家包，公开资源路线还需要 `--hud-template`。 |
@@ -50,6 +52,10 @@ python -B bench/kit.py moves 逆袈裟 --local
 输入列为武器、招式名、动作值、DEMO动作值。输出 `dist/bench/local-demo.csv`，仅保留对照字段和原行序号，控制台显示数量和源文件哈希。不提交原表。查不到时核对武器名或关键字。
 
 ## 诊断
+
+使用 `python -B bench/sdk_status.py "wb14_l0_native2_status.json"` 读取保存的观察包状态副本。`ability=unavailable` 表示能力不可读。`ability=observed` 且 `request.result=unavailable` 表示这一帧看到了请求但没有可用的请求适配器。旧请求不会沿用，未知储备显示为 `null`。
+
+`python -B tests/check_sdk_readiness.py` 运行观察能力和武器回执的[离线草案](../docs/SDK_COMPLETION.md)。加 `--release <zip> --report` 可使用固定的盾斧输入并在 `dist/sdk-prep` 保存摘要。草案不参与玩家版和观察包构建。
 
 [CB07](../docs/CB07.md) 兼容候选的统一入口输出 `wb14_all_status.json`，通过 `bracer`、`native_hud`、`bracer_model` 和 `bracer_fx` 分别检查结算、界面、模型与特效。
 

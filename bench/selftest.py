@@ -35,6 +35,8 @@ def verify(*args, expected=None):
 
 def check_observer():
     directory = work/"src/native2/weapons"
+    run("inspect","wp02")
+    run("inspect","wp14",rejected="Expected wp00")
     used = {p.stem for p in directory.glob("*.json")} | {"wp03","wp09","wp10"}
     key = next((f"wp{i:02}" for i in range(14) if f"wp{i:02}" not in used),None)
     if key is None:
@@ -57,28 +59,65 @@ def check_observer():
     run("check",key)
     test.write_bytes(template)
     run("--l0-sdk",script=work/"build.py")
-    sdk_zip = work/"dist/WB14-L0-SDK-2.0.0-rc.2.zip"
+    sdk_zip = work/"dist/WB14-L0-SDK-2.0.0-rc.3.zip"
     package = sdk_zip.read_bytes()
     run("--l0",script=work/"build.py")
-    assert sdk_zip.read_bytes()==package and not (work/"dist/WB14-L0-2.0.0-rc.2.zip").exists()
+    assert sdk_zip.read_bytes()==package and not (work/"dist/WB14-L0-2.0.0-rc.3.zip").exists()
+    run("--l0-sdk","--trace-entry",script=work/"build.py")
+    assert sdk_zip.read_bytes()==package and (work/"dist/WB14-L0-SDK-EntryTrace-2.0.0-rc.3.zip").read_bytes()!=package
+    run("--trace-entry",script=work/"build.py",rejected="requires --l0-sdk")
     run("--weapon",key,script=work/"build.py",rejected="New weapons use")
     run("existing","wp03",rejected="invalid choice")
     run(script=work/"tests/check_l0_sdk.py")
 
     path = directory/f"{key}.json"
     meta = json.loads(path.read_text("utf8"))
-    assert meta["sdk"]=="2.0.0-rc.2" and meta["hud"]=="GUI025000"
+    assert meta["sdk"]=="2.0.0-rc.3" and meta["hud"]=="GUI025000" and "diagnostics" not in meta
     module = directory/meta["module"]
     original = module.read_bytes()
-    old = b"\xef\xbb\xbf"+json.dumps({**meta,"sdk":"2.0.0-alpha.2"},indent=4).replace("\n","\r\n").encode()
-    path.write_bytes(old)
-    run("check",key,rejected="Incompatible observer SDK")
-    run("migrate",key,"--dry-run")
-    assert path.read_bytes()==old
-    run("migrate",key)
-    run("migrate",key)
-    assert path.read_bytes()==old.replace(b"2.0.0-alpha.2",b"2.0.0-rc.2") and module.read_bytes()==original
+    for previous in ("2.0.0-alpha.2","2.0.0-rc.2"):
+        old = b"\xef\xbb\xbf"+json.dumps({**meta,"sdk":previous},indent=4).replace("\n","\r\n").encode()
+        path.write_bytes(old)
+        run("check",key,rejected="Incompatible observer SDK")
+        run("migrate",key,"--dry-run")
+        assert path.read_bytes()==old
+        run("migrate",key)
+        run("migrate",key)
+        assert path.read_bytes()==old.replace(previous.encode(),b"2.0.0-rc.3") and module.read_bytes()==original
     run("check",key)
+    saved = path.read_bytes()
+    companion = directory/(key+"_diagnostics.lua")
+    run("diagnostics",key,"--dry-run")
+    assert path.read_bytes()==saved and not companion.exists()
+    companion.write_bytes(b"-- reserved")
+    run("diagnostics",key,rejected="Refusing to overwrite")
+    assert companion.read_bytes()==b"-- reserved" and path.read_bytes()==saved
+    companion.unlink()
+    run("diagnostics",key)
+    added = path.read_bytes()
+    assert added.startswith(b"\xef\xbb\xbf") and added.count(b"\r\n")==saved.count(b"\r\n")
+    assert json.loads(added)=={**meta,"diagnostics":companion.name}
+    companion_code = companion.read_bytes()
+    run("diagnostics",key)
+    run("migrate",key)
+    assert path.read_bytes()==added and companion.read_bytes()==companion_code and module.read_bytes()==original
+    assert test.read_bytes()==template
+    run("check",key)
+    for target,reason in [(module.name,"separate module"),("../file.lua","Bad observer module"),
+                          (key+"_lost.lua","Missing or linked observer"),(True,"Bad observer module")]:
+        path.write_text(json.dumps({**meta,"diagnostics":target}),"utf8")
+        run("check",key,rejected=reason)
+    path.write_bytes(added.replace(b'"sdk":',b'"sdk": "old", "sdk":'))
+    run("check",key,rejected="Duplicate observer manifest")
+    path.write_bytes(added.replace(b"2.0.0-rc.3",b"2.0.0-rc.2"))
+    run("migrate",key,rejected="Legacy manifests cannot request")
+    path.write_bytes(added)
+    companion.write_bytes(b"if false then sdk.hook() end\n"+companion_code)
+    run("check",key,rejected="unsupported observer API")
+    companion.write_bytes(b"return {}\n")
+    run("check",key,rejected="invalid diagnostics")
+    companion.unlink()
+    path.write_bytes(saved)
     for sdk,hud,reason in [("1.0.0","GUI025000","Only 2.0.0-alpha.2"),
                            ("2.0.0-alpha.2","D2D","requires GUI025000")]:
         invalid = json.dumps({**meta,"sdk":sdk,"hud":hud}).encode()
@@ -102,6 +141,7 @@ def check_observer():
 
     valid = module.read_text("utf8")
     for wrong in ("m.boost.activate('manual')","m.boost.current()","m.input.consume('boost')",
+                  "weapon_sdk.offer()","os.execute('test')","json.dump_file('data',{})","_ENV.x()",
                   "d2d.image()","sdk.hook()","m.boost.state.reserve=300"):
         module.write_text("if false then "+wrong+" end\n"+valid,"utf8")
         run("check",key,rejected="unsupported observer API")
@@ -137,7 +177,7 @@ def check_observer():
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
     for name in ("build.py","test_wb14.py","tools/port_ref_weapons.py","tools/test_p0.py",
-                 "tools/build_motbank.py","tools/wp03_ascendance_115.lua","tests/check_l0_sdk.py",
+                 "tools/build_motbank.py","tools/player_registry.py","tools/wp03_ascendance_115.lua","tests/check_l0_sdk.py",
                  "tests/l0_observer.lua","tests/l0_boost.lua","tests/native2.lua","bench/existing.py"):
         (work/name).parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(root/name,work/name)

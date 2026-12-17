@@ -118,7 +118,9 @@ return function(mod)
                     or type(e.driver115)~="table" or type(e.driver115.key_confirm)~="function"
                     or type(e.driver115.begin_draw)~="function" or type(e.driver115.step_draw)~="function"
                     or type(e.driver115.cancel_draw)~="function" or type(e.driver115.can_settle)~="function"
-                    or type(e.driver115.controller_changed)~="function")) then
+                    or type(e.driver115.controller_changed)~="function"
+                    or type(e.driver115.offer)~="function" or type(e.driver115.cancel_receipt)~="function"
+                    or type(e.driver115.owns_receipt)~="function")) then
                 if mod.bracer_profiles and ok and type(e)=="table" and e.wb14==mod then
                     if type(e.shutdown)=="function" then pcall(e.shutdown) end
                     e.alive=false
@@ -145,6 +147,10 @@ return function(mod)
         function p.on_controller_change()
             local driver=p.engine and p.engine.driver115
             if driver and driver.controller_changed then driver.controller_changed() end
+        end
+        function p.owns_receipt(receipt,route)
+            local driver=p.engine and p.engine.driver115
+            return driver and driver.owns_receipt and driver.owns_receipt(receipt,route)
         end
         function p.on_teardown()
             local driver=p.engine and p.engine.driver115

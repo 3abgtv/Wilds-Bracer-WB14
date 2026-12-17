@@ -18,6 +18,7 @@ REG = ROOT/"docs/registry"
 DIST = ROOT/"dist/bench"
 sys.path.insert(0, str(ROOT))
 from tools.build_motbank import parse_motbank_v4
+from tools import player_registry
 import build
 
 
@@ -55,6 +56,7 @@ def inventory(name, data):
 
 def registry():
     build.l0_observers()
+    player_registry.load(build.L0_SDK_VERSION, ROOT)
     declaration, = [node.value for node in ast.parse((ROOT/"build.py").read_bytes()).body
                     if isinstance(node,ast.Assign) and getattr(node.targets[0],"id","")=="WEAPON_REGISTRY"]
     require(isinstance(declaration,ast.Dict) and len(declaration.keys)==len(build.LEGACY_KEYS),
