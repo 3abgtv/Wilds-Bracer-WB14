@@ -1,9 +1,9 @@
 # WB14 原生表现层资源依赖清单（v1.1.2）
 
-> 历史资料，保留当时的验证范围。当前开发和验收请参阅 [L0 玩家版](L0_PLAYER.md)、[L0 观察 SDK](L0_ALPHA.md) 与 [盾斧兼容候选](CB07.md)。
+> 历史资料，保留当时的验证范围。当前开发和验收请参阅 [L0 玩家版](L0_PLAYER.md)、[L0 观察 SDK](L0_SDK.md) 与 [盾斧兼容候选](CB07.md)。
 
 > 说明：本清单严格区分 **已验证（Verified）**、**推断（Inferred）** 与 **待验证（Pending Live Test）**。
-> 所有资源均计划从本地 Beta 包（`E:\SteamLibrary\steamapps\common\MonsterHunterWildsBetatest\`，只读）及本地正式版（`E:\SteamLibrary\steamapps\common\MonsterHunterWilds\`，只读模板）确定性提取与重编译，**不复制、不运行、不分发**任何第三方 DLL（`hid.dll`、`AscendanceLongSword.dll`、`UserDataExtension.dll`）或第三方 PAK。
+> 所有资源均计划从本地 Beta 包（`MonsterHunterWildsBetatest/`，只读）及本地正式版（`MonsterHunterWilds/`，只读模板）确定性提取与重编译，**不复制、不运行、不分发**任何第三方 DLL（`hid.dll`、`AscendanceLongSword.dll`、`UserDataExtension.dll`）或第三方 PAK。
 
 ---
 

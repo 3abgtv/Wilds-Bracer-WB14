@@ -6,11 +6,12 @@
 
 | 场景 | 入口与版本 |
 |---|---|
-| 新增武器 | `build.py --l0`，运行时 `mod.SDK_VERSION` 对应 `L0_SDK_VERSION = "2.0.0-alpha.2"`。预发布清单要求精确匹配。 |
+| 新增武器 | `build.py --l0-sdk` 生成 `dist/WB14-L0-SDK-2.0.0-rc.2.zip`。`L0_SDK_VERSION` 与 `L0_VERSION` 同源，运行时 `mod.SDK_VERSION` 和清单必须精确匹配。 |
+| 迁移 alpha.2 | `bench/wb.py migrate wpNN --dry-run` 预览。去掉预览参数写清单，再运行 `check wpNN` 和 `audit`。详见[迁移步骤](GUIDE.md#迁移已有观察器)。 |
 | 旧兼容回归 | `bench/wb.py existing l0` 仅覆盖 wp09、wp10 的 1.x 路径，原 `SDK_VERSION = "1.0.0"`。 |
 | 盾斧 CB07 | `tests/check_cb07.py` 可离线模拟。持有指定 HUD02 输入包时可运行[脚本集成回归](../docs/CB07.md)。 |
 | [L0 玩家版](../docs/L0_PLAYER.md) | `tests/check_player.py --release <zip>` 检查实际盾斧脚本和宿主。`build.py --l0-player <zip>` 生成独立玩家包，公开资源路线还需要 `--hud-template`。 |
-| 太刀 | `tests/check_l0_alpha.py` 验证 1.15 观察接口。旧太刀不作为回归替代。 |
+| 太刀 | `tests/check_l0_sdk.py` 验证 1.15 观察接口。旧太刀不作为回归替代。 |
 
 ```powershell
 python -B bench/kit.py claims
@@ -18,7 +19,7 @@ python -B bench/kit.py moves wp02
 python -B bench/kit.py audit
 python -B bench/wb.py demo
 python -B bench/selftest.py --l0
-python -B build.py --l0
+python -B build.py --l0-sdk
 ```
 
 `audit` 检查编号、路径、SDK 和观察器注册，并逐个运行打包入口上的插件测试。构建器按文件名顺序装入观察模块。新武器不得向旧注册表、1.x 测试分派或旧独立包追加代码。实机验证前审阅生成内容和依赖。

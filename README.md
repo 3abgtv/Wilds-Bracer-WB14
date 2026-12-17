@@ -1,8 +1,17 @@
-# WB14 L0 2.0
+# WB14 L0 2.0.0-rc.2
 
 WB14 是《怪物猎人 荒野》的增幅护腕开发项目。14 个武器槽位用于分工。目前主要验证太刀、盾斧和操虫棍，三者的实机进度不同。
 
 [开发指南](bench/GUIDE.md) · [接口](bench/CONTRACT.md) · [武器登记](docs/registry/weapons.csv) · [贡献说明](CONTRIBUTING.md) · [MIT License](LICENSE)
+
+**后续武器开发从 [`feat/l0-2-release`](https://github.com/OranImp/Wilds-Bracer-WB14/tree/feat/l0-2-release) 起步。** rc.2 合入主线前向该分支提草稿 PR，合入后改用最新 `main`。开始前记录基线提交。使用同一检出目录的生成器和 [观察 SDK](docs/L0_SDK.md)，清单版本填 `2.0.0-rc.2`。已有 alpha.2 插件按[迁移步骤](bench/GUIDE.md#迁移已有观察器)更新。
+
+| 用途 | 构建命令 | 内容 |
+|---|---|---|
+| 开发新武器 | `python -B build.py --l0-sdk` | 读取按键、储备、增幅序号、动作与动画帧。仅在可靠样本中提供动作信息。 |
+| 使用三把已接入武器 | `python -B build.py --l0-player <zip>` | 太刀 1.15、盾斧和虫棍的玩家宿主。依赖与资源见[玩家版说明](docs/L0_PLAYER.md)。 |
+
+两种包使用相同版本号，分开构建和安装。新增观察器不会自动进入玩家版。动作执行与结算仍由已接入的武器负责。
 
 ## [玩家版 2.0.0-rc.2](docs/L0_PLAYER.md)
 
@@ -17,7 +26,7 @@ WB14 是《怪物猎人 荒野》的增幅护腕开发项目。14 个武器槽�
 | 路径 | 作用 | 限制 |
 |---|---|---|
 | [玩家版 2.0.0-rc.2](docs/L0_PLAYER.md) | 三把武器共用一个宿主。盾斧和虫棍区分直接增幅与拔刀出招，太刀保留 1.15。 | 需要完整 1.15 和匹配的本地资源。盾斧自动拔刀、G 连续重开和跨武器实战仍待验收。 |
-| [L0 观察 SDK 2.0.0-alpha.2](docs/L0_ALPHA.md) | 观察本地猎人、武器切换、输入、原生储备、增幅序号和 GUI025000 状态。提供护腕动画来源选择接口。 | 独立观察包不执行战斗动作。缺少已验证的原生请求入口时返回 `unavailable`。 |
+| [L0 观察 SDK 2.0.0-rc.2](docs/L0_SDK.md) | 观察本地猎人、武器切换、输入、原生储备、增幅序号和 GUI025000 状态。提供护腕动画来源选择接口。 | 独立观察包不执行战斗动作。缺少已验证的原生请求入口时返回 `unavailable`。 |
 | [盾斧 CB07 兼容候选](docs/CB07.md) | 在固定 HUD02 基线上保留武器引擎，处理 G 重开动作、新版计时与储备显示，以及直接进场时的前臂特效。 | 直接以盾斧进场已确认特效可见。实测为收刀 G 首开、拔刀 Z 重开，拔刀 G 重开仅通过离线测试。完整构建需要指定的 HUD02 输入包。 |
 | [历史兼容回归](bench/EXISTING.md) | 单独检查既有盾斧和操虫棍逻辑。 | 仅用于维护。新插件使用二代清单。 |
 
@@ -25,20 +34,20 @@ WB14 是《怪物猎人 荒野》的增幅护腕开发项目。14 个武器槽�
 
 ## 快速验证
 
-从最新 `main` 派生开发分支，使用同一检出目录和 Python 3.12。装好 [Lua 运行时依赖](bench/requirements.txt) 后在仓库根执行以下命令。
+从上述开发基线派生分支，使用同一检出目录和 Python 3.12。装好 [Lua 运行时依赖](bench/requirements.txt) 后在仓库根执行以下命令。
 
 ```powershell
 python -B bench/wb.py demo
-python -B tests/check_l0_alpha.py
+python -B tests/check_l0_sdk.py
 python -B tests/check_cb07.py
 python -B tests/check_player.py
 python -B bench/wb.py existing l0
 python -B bench/kit.py audit
 python -B bench/selftest.py --l0
-python -B build.py --l0
+python -B build.py --l0-sdk
 ```
 
-以上命令生成观察包 `dist/WB14-L0-2.0.0-alpha.2.zip` 并运行本地模拟。持有指定 HUD02 和原作者 1.15 包时，在同一目录构建玩家版。
+以上命令生成观察包 `dist/WB14-L0-SDK-2.0.0-rc.2.zip` 并运行本地模拟。持有指定 HUD02 和原作者 1.15 包时，在同一目录构建玩家版。
 
 ```powershell
 python -B tests/check_player.py --hud02 WB14-L0-115-HUD02.zip --ascendance Ascendance_Long_Sword_v1.15_FMM.zip

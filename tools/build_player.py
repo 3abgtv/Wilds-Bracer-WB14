@@ -12,11 +12,11 @@ import zipfile
 if not __debug__:
     raise RuntimeError("WB14 player checks require Python without -O or PYTHONOPTIMIZE")
 
+from build import L0_VERSION as VERSION
 from tools import build_cb07 as cb
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "dist" / "l0-player"
-VERSION = "2.0.0-rc.2"
 MAIN, ENGINE = cb.MAIN, cb.CB
 ORIGINAL = "1a7d27e2297ce00ce586fe4876a4e16b23a692e5fdad096fe12465416c47965b"
 PUBLIC = "39ae5c6499bdfbb690587a033cc3b86633c7cd614bf1b28e94a6c77e873ee806"

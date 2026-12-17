@@ -33,7 +33,7 @@ def run(build, args):
         raise SystemExit("Review bridge extraction")
     # The native 1.15 observer has its own suite. Never substitute a hosted LS.
     if args.key not in ("l0","wp09","wp10"):
-        raise SystemExit("Use tests/check_l0_alpha.py for the native 1.15 observer")
+        raise SystemExit("Use tests/check_l0_sdk.py for the native 1.15 observer")
     keys = ["wp09","wp10"] if args.key=="l0" else [args.key]
     hosted = ("wp09",)
     combined = build.assemble_lua(["wp09","wp10"],"all","WildsBracer_All")

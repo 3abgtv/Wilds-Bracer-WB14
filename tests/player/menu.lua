@@ -1,4 +1,6 @@
 local current=mod.cache.wp_type
+assert(mod.SDK_VERSION==mod.VERSION and mod.VERSION=="2.0.0-rc.2")
+assert(not mod.observe_only and not mod.native2.register_observer)
 local seen,missing={},{}
 local function inspect(label)
     local key=label:match("###([%w_]+)")

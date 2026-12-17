@@ -50,15 +50,45 @@ def check_observer():
     assert all((work/f).read_bytes()==data for f,data in before.items())
     run("check",key)
     verify("audit")
+    # Only the generated plug-in in this temporary checkout gets the probe.
+    test = work/"tests"/(key+".lua")
+    template = test.read_bytes()
+    test.write_bytes(template+b"\n"+(root/"tests/sdk_pose.lua").read_bytes())
+    run("check",key)
+    test.write_bytes(template)
+    run("--l0-sdk",script=work/"build.py")
+    sdk_zip = work/"dist/WB14-L0-SDK-2.0.0-rc.2.zip"
+    package = sdk_zip.read_bytes()
     run("--l0",script=work/"build.py")
+    assert sdk_zip.read_bytes()==package and not (work/"dist/WB14-L0-2.0.0-rc.2.zip").exists()
     run("--weapon",key,script=work/"build.py",rejected="New weapons use")
     run("existing","wp03",rejected="invalid choice")
-    run(script=work/"tests/check_l0_alpha.py")
+    run(script=work/"tests/check_l0_sdk.py")
 
     path = directory/f"{key}.json"
     meta = json.loads(path.read_text("utf8"))
+    assert meta["sdk"]=="2.0.0-rc.2" and meta["hud"]=="GUI025000"
+    module = directory/meta["module"]
+    original = module.read_bytes()
+    old = b"\xef\xbb\xbf"+json.dumps({**meta,"sdk":"2.0.0-alpha.2"},indent=4).replace("\n","\r\n").encode()
+    path.write_bytes(old)
+    run("check",key,rejected="Incompatible observer SDK")
+    run("migrate",key,"--dry-run")
+    assert path.read_bytes()==old
+    run("migrate",key)
+    run("migrate",key)
+    assert path.read_bytes()==old.replace(b"2.0.0-alpha.2",b"2.0.0-rc.2") and module.read_bytes()==original
+    run("check",key)
+    for sdk,hud,reason in [("1.0.0","GUI025000","Only 2.0.0-alpha.2"),
+                           ("2.0.0-alpha.2","D2D","requires GUI025000")]:
+        invalid = json.dumps({**meta,"sdk":sdk,"hud":hud}).encode()
+        path.write_bytes(invalid)
+        run("migrate",key,rejected=reason)
+        assert path.read_bytes()==invalid
     for field,value,reason in [("sdk","1.0.0","Incompatible observer SDK"),
                                ("sdk","2.0.0-alpha.1","Incompatible observer SDK"),
+                               ("sdk","2.0.0-alpha.2","Incompatible observer SDK"),
+                               ("sdk","2.0.0-rc.1","Incompatible observer SDK"),
                                ("sdk","2.99.0","Incompatible observer SDK"),
                                ("hud","D2D","requires GUI025000"),
                                ("bracer_animation",1,"boolean bracer_animation"),
@@ -70,7 +100,6 @@ def check_observer():
     run("check",key)
     path.write_text(json.dumps(meta),"utf8")
 
-    module = directory/meta["module"]
     valid = module.read_text("utf8")
     for wrong in ("m.boost.activate('manual')","m.boost.current()","m.input.consume('boost')",
                   "d2d.image()","sdk.hook()","m.boost.state.reserve=300"):
@@ -108,7 +137,7 @@ def check_observer():
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
     for name in ("build.py","test_wb14.py","tools/port_ref_weapons.py","tools/test_p0.py",
-                 "tools/build_motbank.py","tools/wp03_ascendance_115.lua","tests/check_l0_alpha.py",
+                 "tools/build_motbank.py","tools/wp03_ascendance_115.lua","tests/check_l0_sdk.py",
                  "tests/l0_observer.lua","tests/l0_boost.lua","tests/native2.lua","bench/existing.py"):
         (work/name).parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(root/name,work/name)

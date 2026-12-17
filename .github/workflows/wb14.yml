@@ -1,7 +1,7 @@
 name: WB14
 on:
   pull_request:
-    branches: [main, bench, feat/l0-native-v2]
+    branches: [main, bench, feat/l0-native-v2, feat/l0-2-release]
   push:
     branches: [main, bench]
   workflow_dispatch:
@@ -25,10 +25,10 @@ jobs:
         run: |
           python -B bench/kit.py audit
           python -B bench/selftest.py --l0
-          python -B build.py --l0
+          python -B build.py --l0-sdk
       - name: Test native L0 and 1.15 observer without hosted Long Sword
         run: |
-          python -B tests/check_l0_alpha.py
+          python -B tests/check_l0_sdk.py
           python -B tests/check_cb07.py
           python -B bench/wb.py existing l0
       - name: Fetch pinned public baseline

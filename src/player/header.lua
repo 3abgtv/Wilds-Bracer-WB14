@@ -13,7 +13,7 @@ if conflict(nil) then
     return
 end
 local mod={
-    VERSION=PLAYER_VERSION,SDK_VERSION="1.0.0",GLOBAL_KEY="WildsBracer_All",
+    VERSION=PLAYER_VERSION,SDK_VERSION=PLAYER_VERSION,GLOBAL_KEY="WildsBracer_All",
     CONFIG_FILE="wb14_all_config.json",STATUS_FILE="wb14_all_status.json",
     player_conflict=conflict,cfg={},stats={},last_log=-10,
     DEV={boost_capacity=300,boost_cost=100,boost_seconds=25.0,

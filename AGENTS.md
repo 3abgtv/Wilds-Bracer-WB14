@@ -4,16 +4,16 @@
 
 ## 开始前
 
-1. 核对 `git status -sb`、`git log -1 --oneline`、`git remote -v` 和目标分支 SHA，保护未提交工作。新观察 SDK 已合入 main，从最新 main 派生功能分支。不要直接改用户 main，不整合 bench 分支。网络遵循用户的代理约束，不能自行启停代理。
-2. 先执行 `python -B tests/check_l0_alpha.py` 与 `python -B bench/wb.py existing l0`。前者验证 1.15、盾斧和操虫棍的观察入口，后者回归盾斧和操虫棍的既有逻辑。禁止用旧太刀作为测试替代。仅执行已审阅的代码，模拟器无法隔离不可信脚本。
-3. 新武器核对本地猎人的真实类型、登记表、Issue 和可用证据。使用 `python -B bench/wb.py new wpNN slug` 一次，再以 `python -B bench/wb.py check wpNN` 验证。只增补二代清单、观察模块、用例及接入记录。不要向旧 WEAPON_REGISTRY 追加武器，不修改 1.x 测试分派。
+1. 核对 `git status -sb`、`git log -1 --oneline`、`git remote -v` 和目标分支 SHA，保护未提交工作。开发基线和观察 SDK 均为 `2.0.0-rc.2`。合入主线前从上游 `feat/l0-2-release` 派生分支并向它提草稿，合入后改用最新 `main`。不要直接改用户 main，不整合 bench 分支。网络遵循用户的代理约束，不能自行启停代理。
+2. 先执行 `python -B tests/check_l0_sdk.py` 与 `python -B bench/wb.py existing l0`。前者验证 1.15、盾斧和操虫棍的观察入口，后者回归盾斧和操虫棍的既有逻辑。禁止用旧太刀作为测试替代。仅执行已审阅的代码，模拟器无法隔离不可信脚本。
+3. 新武器核对本地猎人的真实类型、登记表、Issue 和可用证据。使用 `python -B bench/wb.py new wpNN slug` 一次，再以 `python -B bench/wb.py check wpNN` 验证。已有 alpha.2 清单用 `python -B bench/wb.py migrate wpNN --dry-run` 预览，核对后移除预览参数执行。保留作者记录、原模块和测试。只增补二代清单、观察模块、用例及接入记录。不要向旧 WEAPON_REGISTRY 追加武器，不修改 1.x 测试分派。
 4. 维护已有武器前读 [兼容检查](bench/EXISTING.md)。优先复现问题，禁止只改被忽略的生成脚本。使用受信、固定哈希的基线验证盾斧时，仅运行 `existing l0 --release <zip>`。不要自动下载、解压或上传第三方原件。
 
 ## 开发和验收
 
 - 保留完整 Ascendance 1.15。自研武器统一使用 GUI025000。L0 只管理通用资源和护腕动画选择，优先保留武器自带动画。观察插件只接收状态副本，不操作实体，不注入指令，不自行扣费或计时。原生请求与动作接口尚未开放，缺口写入报告。
 - 任何后续战斗接入都要验证普通派生不重复扣费、失败不收费、重开和储备不足行为。按 DEMO 证据核对参数，不猜测动作名、帧、SDK 名称或内存地址，不额外强化，不恢复撤回的原生招式登记。
-- 提交前运行 `python -B bench/kit.py audit`、`python -B bench/selftest.py --l0` 和 `python -B build.py --l0`。补充触发、拒绝、打断、切换与释放测试。不要调低断言。另有受信基线时运行 `python -B bench/selftest.py <zip> --l0`，固定哈希不可自动更新。
+- 提交前运行 `python -B bench/kit.py audit`、`python -B bench/selftest.py --l0` 和 `python -B build.py --l0-sdk`。补充触发、拒绝、打断、切换与释放测试。不要调低断言。另有受信基线时运行 `python -B bench/selftest.py <zip> --l0`，固定哈希不可自动更新。
 - 用 `git diff --check`、`git diff --cached --check` 与 `git status --short` 核对范围。按 [PR 清单](bench/PR.md) 区分模拟、实机、推断和未验证项。关键项目未验收时保留 Draft。
 - 不得更改工作流权限。禁止修改游戏原件、存档、联机、认证或反作弊。生成引擎、素材、安装包、本机配置不得入库。未经授权不得安装、启动、推送或发布。
 

@@ -1,9 +1,9 @@
 # 荒野全 14 武器「增幅护腕」Mod 总体检查与底层架构蓝图
 
-> 历史资料，保留当时的验证范围。当前开发和验收请参阅 [L0 玩家版](L0_PLAYER.md)、[L0 观察 SDK](L0_ALPHA.md) 与 [盾斧兼容候选](CB07.md)。
+> 历史资料，保留当时的验证范围。当前开发和验收请参阅 [L0 玩家版](L0_PLAYER.md)、[L0 观察 SDK](L0_SDK.md) 与 [盾斧兼容候选](CB07.md)。
 
 > **更新日期**：2026-12-14  
-> **基准参考**：`LongSwordBoost v2.0.9`（[mhwilds_long_sword_boost.lua](file:///E:/SteamLibrary/steamapps/common/MonsterHunterWilds/reframework/autorun/mhwilds_long_sword_boost.lua)，17,319 行 / 86 模块）+ 只读资料库 `MHWA Material` + 已转换的 14 武器 Beta 动作表（[all_weapons_catalog.tsv](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/all_weapons/all_weapons_catalog.tsv)，626 槽）。
+> **基准参考**：`LongSwordBoost v2.0.9`（`mhwilds_long_sword_boost.lua`，17,319 行 / 86 模块）+ 只读资料库 `MHWA Material` + 已转换的 14 武器 Beta 动作表（`all_weapons_catalog.tsv`，626 槽）。
 
 ---
 
@@ -14,15 +14,15 @@
 | 检查项 | 当前状态 | 详情与核验依据 |
 |---|---|---|
 | 游戏进程 | 已确认操作时未运行 | 上一轮替换 REFramework 与安装均在无进程占用下完成；`re2_framework_log.txt` 仍留存 `14:31–14:34` 旧版 DLL 的日志（待下次启动游戏覆写） |
-| REFramework (`dinput8.dll`) | **已升级至 `2026-11-04` 版** | Revision `f00d6bee503125180621a6666779499f9a30881d`，`23,096,320 B`（SHA-256 `748d6543...e5f`）；原 `2025-12-14` 旧版已备份至 [dinput8.dll.bak-2025-12-14](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/local/dinput8.dll.bak-2025-12-14) |
+| REFramework (`dinput8.dll`) | **已升级至 `2026-11-04` 版** | Revision `f00d6bee503125180621a6666779499f9a30881d`，`23,096,320 B`（SHA-256 `748d6543...e5f`）；原 `2025-12-14` 旧版已备份至 `dinput8.dll.bak-2025-12-14` |
 | LooseFileLoader | **已启用** | `re2_fw_config.txt` 中 `LooseFileLoader_Enabled=true` |
-| `LongSwordBoost v2.0.9` + `D2D v1.4.1` | **已完整安装并校验** | 共安装 `2,166` 个文件（`2` 个 D2D + `2,164` 个有效文件，已跳过 `39` 个未引用旧版 `ls_radiance_v23..v37` 冗余文件）；可逆清单：[lsb_209_installed.json](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/all_weapons/wp03_lab/lsb_209_installed.json)，卸载脚本：[stage_lsb209.py](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/all_weapons/wp03_lab/stage_lsb209.py) |
+| `LongSwordBoost v2.0.9` + `D2D v1.4.1` | **已完整安装并校验** | 共安装 `2,166` 个文件（`2` 个 D2D + `2,164` 个有效文件，已跳过 `39` 个未引用旧版 `ls_radiance_v23..v37` 冗余文件）；可逆清单：`lsb_209_installed.json`，卸载脚本：`stage_lsb209.py` |
 | `MHWA Material` 只读资料库 | **完好无改动** | `python -B tools/query.py selftest` → **`10/10` PASS** |
 
 > [!IMPORTANT]
-> 请用已更新的 `2026-11-04` REFramework 启动一次游戏后，核对 [re2_framework_log.txt](file:///E:/SteamLibrary/steamapps/common/MonsterHunterWilds/re2_framework_log.txt) 头部提交哈希为 `f00d6bee`，并确认不再出现旧版的 `[REManagedObject] Found release function at 0`、`LooseFileLoader Failed` 与 `create_userdata Failed` 报错。
+> 请用已更新的 `2026-11-04` REFramework 启动一次游戏后，核对 `re2_framework_log.txt` 头部提交哈希为 `f00d6bee`，并确认不再出现旧版的 `[REManagedObject] Found release function at 0`、`LooseFileLoader Failed` 与 `create_userdata Failed` 报错。
 
-### 2. 工作区清理统计（`D:\工程\Wild Mods\增幅护腕\`）
+### 2. 工作区清理统计（历史本地工作区）
 
 - **清理前**：`261.64 MB`（`830` 个文件）
 - **已删除**：`161.04 MB`（`610` 个过期中间文件、`27` 个实验子目录）
@@ -35,12 +35,12 @@
 
 | 路径 | 用途与后续价值 |
 |---|---|
-| [stage_lsb209.py](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/all_weapons/wp03_lab/stage_lsb209.py) / [lsb_209_installed.json](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/all_weapons/wp03_lab/lsb_209_installed.json) | 唯一可逆卸载/重装当前 `LongSwordBoost v2.0.9` + `D2D` 的凭证 |
-| [phase2/local/all_weapons/](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/local/all_weapons) | 已转换好的全部 14 种武器 Beta 动作包 `wbex00.motlist.992` – `wbex13.motlist.992` |
-| [phase2/local/ui025000/](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/local/ui025000) | 提取自 Beta 的 HUD 精灵图资源（75 张） |
-| [wp03_00.motlist.1296](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/local/wp03_00.motlist.1296) / [wp03_00.motlist.992](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/local/wp03_00.motlist.992) / [wpex03_00.motlist.1296](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/local/wpex03_00.motlist.1296) / [wbex03full.motlist.992](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/local/wbex03full.motlist.992) / [wbgauntlet.motlist.992](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/local/wbgauntlet.motlist.992) | CLIP 轨道与 `.motbank` / 护腕动作结构对照样本 |
-| [all_weapons_catalog.tsv](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/all_weapons/all_weapons_catalog.tsv) / [build_all_weapons.py](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/all_weapons/build_all_weapons.py) / [test_all_weapons.py](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/all_weapons/test_all_weapons.py) | 14 武器 626 个动作槽的静态目录与离线测试框架 |
-| [phase2/offline_proto/](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/offline_proto) / [第一阶段可行性报告.md](file:///D:/工程/Wild%20Mods/增幅护腕/第一阶段可行性报告.md) / `分析记录/` | `retail_wp03_api.json`、动作语义映射表、类型/依赖/证据 TSV |
+| `stage_lsb209.py` / `lsb_209_installed.json` | 唯一可逆卸载/重装当前 `LongSwordBoost v2.0.9` + `D2D` 的凭证 |
+| `phase2/local/all_weapons/` | 已转换好的全部 14 种武器 Beta 动作包 `wbex00.motlist.992` – `wbex13.motlist.992` |
+| `phase2/local/ui025000/` | 提取自 Beta 的 HUD 精灵图资源（75 张） |
+| `wp03_00.motlist.1296` / `wp03_00.motlist.992` / `wpex03_00.motlist.1296` / `wbex03full.motlist.992` / `wbgauntlet.motlist.992` | CLIP 轨道与 `.motbank` / 护腕动作结构对照样本 |
+| `all_weapons_catalog.tsv` / `build_all_weapons.py` / `test_all_weapons.py` | 14 武器 626 个动作槽的静态目录与离线测试框架 |
+| `phase2/offline_proto/` / `第一阶段可行性报告.md` / `分析记录/` | `retail_wp03_api.json`、动作语义映射表、类型/依赖/证据 TSV |
 
 ---
 
@@ -136,7 +136,7 @@ flowchart LR
 
 ### 2. L1 离线资产管线现状与缺口
 
-目前已拥有全 14 种武器共 **626 个已转换基础槽位**（[wbex00..wbex13.motlist.992](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/local/all_weapons)）：
+目前已拥有全 14 种武器共 **626 个已转换基础槽位**（`wbex00..wbex13.motlist.992`）：
 
 | 武器 ID | 武器名 | 已转换槽数 | 含 `GAUNTLET_BOOST` 标记 | `PARRY` 标记 | 循环槽 `_Loop` |
 |---|---|--:|--:|--:|--:|
@@ -157,7 +157,7 @@ flowchart LR
 
 要让这 14 套资产从“裸骨架”变成“可直接借壳跑在引擎上”，下一步只需补齐 **3 个共享 Python 离线构建器**：
 1. **CLIP & Cancel 轨道保留/重编器**（对比 `wpex03_00.motlist.1296` 与 `ls_radiance_v45.motlist.992`）：不再粗暴把 `clip_count` 设为 0，而是将 Beta `PHASE_n` / `WEAPON` / `PARRY` 节点转换为正式版可识别的 `WpXXCancel` / 特效触发关键帧。
-2. **`.motbank.4` + `*_tree.motlist.992` 自动生成器**：参考 [ls_radiance_v45.motbank.4](file:///E:/SteamLibrary/steamapps/common/MonsterHunterWilds/natives/stm/ls_boost/motion/ls_radiance_v45.motbank.4)（仅 394 B），自动为带 `_Loop` 移动槽的武器（尤其 `Wp00`/`Wp03`/`Wp06`/`Wp07`/`Wp13`）生成防原版动作抢占的混合树 `*_tree.motlist.992`。
+2. **`.motbank.4` + `*_tree.motlist.992` 自动生成器**：参考 `ls_radiance_v45.motbank.4`（仅 394 B），自动为带 `_Loop` 移动槽的武器（尤其 `Wp00`/`Wp03`/`Wp06`/`Wp07`/`Wp13`）生成防原版动作抢占的混合树 `*_tree.motlist.992`。
 3. **`weapon_*.user.3` 挂音效 + `.efx` 索引清单**：为各武器声明式绑定专属增幅点火/释放音效与特效表，共享底层 `flame`/`sparks` 模块。
 
 ### 3. L2 武器插件契约与 14 武器分批落地路线
@@ -193,4 +193,4 @@ return {
 2. **禁止 `SKIP_ORIGINAL` 硬冻住主控制器**：所有跨版本新动作必须借壳正式版载体或合法触发 `changeActionRequest`，严禁跳过 `ace.cActionController:update()` 再手搓物理和碰撞。
 3. **禁止“剥光 CLIP 后手写帧数机”**：动作转换阶段必须保留并重编 `WpXXCancel` / 触发轨，动作树切换靠 `*_tree.motlist.992` 与 `.motbank.4` 解决。
 4. **切副武器即时清理（多武器必需）**：任何武器插件必须把动态 Bank、`Weapon:constraint` 覆写与 HUD 状态封装在 `teardown()` 内，确保主副武器双持切换不串状态、不遗留旧 Hook 开销。
-5. **目录红线不变**：游戏运行期间绝不改动游戏目录；[MHWA Material](file:///D:/工程/Wild%20Mods/MHWA%20Material) 保持 100% 只读并随时保证 `selftest 10/10`。
+5. **目录红线不变**：游戏运行期间绝不改动游戏目录；`MHWA Material` 保持 100% 只读并随时保证 `selftest 10/10`。

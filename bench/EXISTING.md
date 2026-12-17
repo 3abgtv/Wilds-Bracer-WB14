@@ -11,9 +11,9 @@
 ## 原生观察包
 
 ```powershell
-python -B tests/check_l0_alpha.py
+python -B tests/check_l0_sdk.py
 python -B bench/kit.py audit
-python -B build.py --l0
+python -B build.py --l0-sdk
 ```
 
 太刀保留完整 Ascendance 1.15，仅通过 `tools/wp03_ascendance_115.lua` 观察。盾斧和操虫棍由 `src/native2/host.lua` 登记。自研武器只使用新版 GUI025000。实机验证与离线观察需分开记录。
