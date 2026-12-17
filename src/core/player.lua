@@ -105,7 +105,8 @@ return function(mod)
         local go=p:call("get_Object")
         local motType=sdk.typeof("via.motion.Motion")
         local motion=go and motType and go:call("getComponent",motType) or nil
-        local layer=motion and motion:call("getLayer",0) or nil
+        -- Observers inspect layer zero locally only after validating the layer count.
+        local layer=not mod.observe_only and motion and motion:call("getLayer",0) or nil
         local weapon=hunter:call("get_Weapon")
         local ctrl=hunter:call("get_BaseActionController")
 

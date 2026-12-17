@@ -1,6 +1,6 @@
 # WB14 L0 2.0.0-alpha.2
 
-WB14 是《怪物猎人 荒野》的增幅护腕开发项目。14 个武器槽位用于分工。目前主要验证太刀、盾斧和操虫棍，三者的实机进度不同。
+WB14 是《怪物猎人 荒野》的增幅护腕开发项目。14 个武器槽位用于分工。太刀、盾斧和操虫棍各有实机验证记录，双刀已接入二代观察包并完成离线验证。
 
 [开发指南](bench/GUIDE.md) · [接口](bench/CONTRACT.md) · [武器登记](docs/registry/weapons.csv) · [贡献说明](CONTRIBUTING.md) · [MIT License](LICENSE)
 
@@ -9,6 +9,7 @@ WB14 是《怪物猎人 荒野》的增幅护腕开发项目。14 个武器槽�
 | 路径 | 作用 | 限制 |
 |---|---|---|
 | [L0 观察 SDK 2.0.0-alpha.2](docs/L0_ALPHA.md) | 观察本地猎人、武器切换、输入、原生储备、增幅序号和 GUI025000 状态。提供护腕动画来源选择接口。 | 独立观察包不执行战斗动作。缺少已验证的原生请求入口时返回 `unavailable`。 |
+| [双刀 wp02](docs/wp02.md) | 在可信的增幅区间内，观察四种鬼人闪身和新的回避输入，记录裂空回避第一段候选。 | 仅用于开发诊断。未接入实机增幅请求、专属动作、伤害或落地派生。 |
 | [盾斧 CB07 兼容候选](docs/CB07.md) | 在固定 HUD02 基线上保留武器引擎，处理 G 重开动作、新版计时与储备显示，以及直接进场时的前臂特效。 | 直接以盾斧进场已确认特效可见。实测为收刀 G 首开、拔刀 Z 重开，拔刀 G 重开仅通过离线测试。完整构建需要指定的 HUD02 输入包。 |
 | [历史兼容回归](bench/EXISTING.md) | 单独检查既有盾斧和操虫棍逻辑。 | 仅用于维护。新插件使用二代清单。 |
 
@@ -16,11 +17,12 @@ WB14 是《怪物猎人 荒野》的增幅护腕开发项目。14 个武器槽�
 
 ## 快速验证
 
-使用包含 `src/native2/sdk.lua` 的检出目录和 Python 3.12。SDK 合入主线前从 `feat/l0-native-v2` 开发，合入后使用最新 `main`。装好 [Lua 运行时依赖](bench/requirements.txt) 后在仓库根执行以下命令。
+从最新 `main` 派生开发分支，使用同一检出目录和 Python 3.12。装好 [Lua 运行时依赖](bench/requirements.txt) 后在仓库根执行以下命令。
 
 ```powershell
 python -B bench/wb.py demo
 python -B tests/check_l0_alpha.py
+python -B bench/wb.py check wp02
 python -B tests/check_cb07.py
 python -B bench/wb.py existing l0
 python -B bench/kit.py audit

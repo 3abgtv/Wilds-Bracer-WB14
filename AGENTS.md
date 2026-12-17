@@ -4,7 +4,7 @@
 
 ## 开始前
 
-1. 核对 `git status -sb`、`git log -1 --oneline`、`git remote -v` 和目标分支 SHA，保护未提交工作。新观察 SDK 合入 main 前，在包含该 SDK 的 `feat/l0-native-v2` 上派生功能分支。合入后使用最新 main。不要直接改用户 main，不整合 bench 分支。网络遵循用户的代理约束，不能自行启停代理。
+1. 核对 `git status -sb`、`git log -1 --oneline`、`git remote -v` 和目标分支 SHA，保护未提交工作。新观察 SDK 已合入 main，从最新 main 派生功能分支。不要直接改用户 main，不整合 bench 分支。网络遵循用户的代理约束，不能自行启停代理。
 2. 先执行 `python -B tests/check_l0_alpha.py` 与 `python -B bench/wb.py existing l0`。前者验证 1.15、盾斧和操虫棍的观察入口，后者回归盾斧和操虫棍的既有逻辑。禁止用旧太刀作为测试替代。仅执行已审阅的代码，模拟器无法隔离不可信脚本。
 3. 新武器核对本地猎人的真实类型、登记表、Issue 和可用证据。使用 `python -B bench/wb.py new wpNN slug` 一次，再以 `python -B bench/wb.py check wpNN` 验证。只增补二代清单、观察模块、用例及接入记录。不要向旧 WEAPON_REGISTRY 追加武器，不修改 1.x 测试分派。
 4. 维护已有武器前读 [兼容检查](bench/EXISTING.md)。优先复现问题，禁止只改被忽略的生成脚本。使用受信、固定哈希的基线验证盾斧时，仅运行 `existing l0 --release <zip>`。不要自动下载、解压或上传第三方原件。

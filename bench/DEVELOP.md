@@ -7,6 +7,7 @@
 | 场景 | 入口与版本 |
 |---|---|
 | 新增武器 | `build.py --l0`，运行时 `mod.SDK_VERSION` 对应 `L0_SDK_VERSION = "2.0.0-alpha.2"`。预发布清单要求精确匹配。 |
+| 双刀 wp02 | `bench/wb.py check wp02` 运行[裂空回避候选](../docs/wp02.md)的打包入口检查。使用观察 SDK，读取新版 GUI025000 模式。 |
 | 旧兼容回归 | `bench/wb.py existing l0` 仅覆盖 wp09、wp10 的 1.x 路径，原 `SDK_VERSION = "1.0.0"`。 |
 | 盾斧 CB07 | `tests/check_cb07.py` 可离线模拟。持有指定 HUD02 输入包时可运行[脚本集成回归](../docs/CB07.md)。 |
 | 太刀 | `tests/check_l0_alpha.py` 验证 1.15 观察接口。旧太刀不作为回归替代。 |

@@ -12,6 +12,8 @@ python -B build.py --l0
 
 太刀保留完整 Ascendance 1.15，仅通过 `tools/wp03_ascendance_115.lua` 观察。盾斧和操虫棍由 `src/native2/host.lua` 登记。自研武器只使用新版 GUI025000。实机验证与离线观察需分开记录。
 
+双刀由[二代清单](../src/native2/weapons/wp02.json)登记。运行 `python -B bench/wb.py check wp02` 验证[候选观察](../docs/wp02.md)，无需旧版引擎或独立安装包。`existing l0` 仍只回归盾斧和操虫棍。
+
 ## 盾斧 CB07 与完整 1.15
 
 使用 `python -B tests/check_cb07.py` 在 Lua 5.1 和 5.4 检查按键、显示、归属与异常路径。持有精确 HUD02 基线时，按 [CB07 验收记录](../docs/CB07.md) 运行 `--hud02`，执行实际差异包的入口。该参数与下方历史回归的 `--release` 使用不同输入。
