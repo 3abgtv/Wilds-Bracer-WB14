@@ -1,88 +1,85 @@
-# L0 SDK 完成计划与离线验收
+# L0 SDK 2.0.0-rc.3 开发验收
 
-开发起点为 [main 的 ab95ebb](https://github.com/OranImp/Wilds-Bracer-WB14/commit/ab95ebb9c1ac019308fd9d3df4d4a6227d9749d1)。[PR #9](https://github.com/OranImp/Wilds-Bracer-WB14/pull/9) 包含玩家版的引用检查、会话代次和控制器切换修复。后续玩家接入要以包含这些保护的版本为准。
+本次在 [rc.2 的 ab95ebb](https://github.com/OranImp/Wilds-Bracer-WB14/commit/ab95ebb9c1ac019308fd9d3df4d4a6227d9749d1) 上接入 [#9 的引用与切换保护](P0_SAFETY.md)，并针对 [3abgtv 的 PR #8](https://github.com/OranImp/Wilds-Bracer-WB14/pull/8) 增加双刀诊断。**rc.3 是开发候选，已完成离线验证，尚未进行本版实机验收。**
 
-**当前可交付的是诊断、用例和接口草案。** 公开接口仍按 [rc.2 观察契约](../bench/CONTRACT.md) 执行。草案位于 [tests/sdk_draft](../tests/sdk_draft)，两个构建器都不加载它。没有发布新版本，没有开放插件动作写入，也没有将双刀加入玩家包。
+| 需求 | 已实现 | 仍需确认 |
+|---|---|---|
+| 没有增幅字段时观察动作 | [独立诊断回调](../bench/CONTRACT.md#独立诊断回调)记录按键、姿势和字段可见性。原观察器保持原触发条件。 | 同一游戏版本加载完整 1.15 前后的实际字段与类型。 |
+| 确认请求与扣费 | [玩家 SDK](PLAYER_SDK.md)接入盾斧手势、剑、斧以及操虫棍手势和付费大车轮。 | 盾斧拔刀连续 G、收刀 Z、跨武器和长期稳定性。 |
+| 生成器、迁移、构建和 CI | [开发指南](../bench/GUIDE.md)覆盖新建、按需启用诊断、升级旧清单、拒绝错误归属和资源冲突。 | 本地模拟无法替代 GitHub 对提交的实际 CI。 |
+| 双刀与后续武器 | 保留[双刀原模块](../src/native2/weapons/wp02_dual_blades.lua)及[原测试](../tests/wp02.lua)。新增独立诊断示例。另用临时空槽验证生成器。 | 双刀专属动作和付费仍缺证据。其余 10 个槽位按[登记表](registry/weapons.csv)认领。 |
 
-## 先判断缺了哪一层
+## 复核 PR #8
 
-[双刀作者 3abgtv 的 PR #8](https://github.com/OranImp/Wilds-Bracer-WB14/pull/8) 描述了正式版 Build 26623353 单人训练场的只读观察。仅加载观察包、没有加载 1.15 提供方时，未找到 `_AscendanceBoostAbility` 和相应的动作类型。该记录没有覆盖完整 1.15 已加载的环境。当前诊断只能说明字段是否可读，不能单凭空值判断某个模组是否已安装。
+原作者在正式版 Build `26623353` 的单人训练场只加载了 rc.2 观察包，未加载 1.15 提供方。该环境的猎人状态有 26 个字段，读取 `_AscendanceBoostAbility` 得到空值，相关五个类型没有定义。此结论仅适用于所记录的环境。rc.3 把**定义是否可见、实例字段读取结果、储备数值、请求回执**分开显示。
 
-在仓库根目录执行以下命令。第一条读取自行保存的观察包状态副本，不访问游戏进程。后两条分别运行无需外部资源的检查和包含已核验盾斧引擎的检查。
+| 状态 | 可据此判断的事实 |
+|---|---|
+| `field=missing` | 本次枚举的猎人状态字段中没有该项。`field_count` 来自实际枚举，不预设 26。 |
+| `field=present`，`field_read=nil` | 此时可见字段定义，实例值为空。`unreadable` 表示读取出错或对象失效。 |
+| `ability=no_status` 或 `unavailable` | 本帧无法提供原生增幅快照。储备和激活序号未知。有效的本地输入与姿势仍可独立记录。 |
+| `ability=observed`，`gauge=0` | 确实读取到零储备。 |
+| `request.result=unavailable` | 本帧存在符合条件的按键，但没有可用的原生请求适配器。`request=null` 表示当前样本没有可核对的新请求。 |
+| `observation=attached / uncertain / unconfirmed` | 半途接入、证据中断或回执不充分。等待新的可信增幅序号。 |
+| `entry_mode=poll / hook / unavailable` | 分别为默认轮询、附加进入计数已安装、附加计数不可用。`entry_calls` 缺失和零次含义不同。 |
+
+`diagnostic.types` 按下表列出元数据。每项为 `present`、`missing` 或 `unknown`。类型存在并不能证明可以调用对应的方法。
+
+| 键 | 检查的类型 |
+|---|---|
+| `hunter` | `app.cHunterBoostAbility` |
+| `ascendance` | `app.AscendanceLongSword.cHunterBoostAbility` |
+| `boost_on` | `app.PlayerCommonSubAction.cBoostOn` |
+| `boost_off` | `app.PlayerCommonSubAction.cBoostOff` |
+| `passive` | `app.PlayerCommonActionComponent.acBoostPassiveTrigger` |
+
+### 记录和对照
+
+1. 用 `python -B bench/wb.py inspect wp02` 核对双刀观察模块与诊断模块。用 `python -B build.py --l0-sdk` 构建默认观察包。仅为复核同名动作时，另用 `python -B build.py --l0-sdk --trace-entry` 构建 EntryTrace。两者使用同一个入口，一次只能安装其一。不要叠加玩家包或独立武器入口。
+2. 单人实测需另行授权。保留已经安装的完整 1.15。无提供方的对照可以使用独立隔离环境或已有诊断记录，禁止降级太刀。分别记录 Build、REFramework 版本、包摘要、提供方实际加载情况、武器、起始状态和输入设备。
+3. 先记录静止、收刀 G、收刀 Z、拔刀 G、拔刀 Z 和松开，再记录普通鬼人闪身与回避按下沿。分开记录菜单、切换和中断。观察包没有战斗写入。出现异常即停止。
+4. 每轮保存 `wb14_l0_native2_status.json` 的副本。当前段与最近结束且有输入的区间分开保存。结束后的下一段非空记录会覆盖上一次历史。状态文件不可当作完整逐帧录像。
 
 ```powershell
-python -B bench/sdk_status.py "wb14_l0_native2_status.json"
-python -B tests/check_sdk_readiness.py
-python -B tests/check_sdk_readiness.py --release "WB14-AllWeapons-Fluffy.zip" --report
+python -B bench/sdk_status.py live.json --events
+python -B bench/sdk_status.py previous.json --last --events
+python -B bench/sdk_status.py first.json --last --compare second.json
 ```
 
-| 读数 | 可以确认的事实 | 应对 |
-|---|---|---|
-| `ability=unavailable`，`gauge=null` | 状态对象存在，但能力字段为空或无法读取。旧观察器停止回调，输入可能仍能在宿主事件中找到。 | 分别记录提供方加载情况，保留未知值。禁止补零、推定空闲或创建替代计时。 |
-| `ability=observed`，`request.result=unavailable` | 本次有效输入沿已到达请求入口，当前包没有可提交的适配器。 | 检查武器接入范围。不要根据按键或声音推定已发动。 |
-| `ability=observed`，`gauge=0` | 储备确实为零。 | 按本武器规则处理，禁止空储备自动拔刀。 |
-| `observation=attached / uncertain / unconfirmed` | 半途接入、证据中断或缺少可信回执。 | 清空配对状态，等新的可信序号。 |
-| `observation=paused / tent / menu` | 当前不能据此判定战斗状态。 | 清除旧输入。恢复后要求新的按下沿。 |
+命令只读指定副本。`--last` 选中已结束的诊断，不返回历史付款、储备或计时作为当前值。`--compare` 要求同一武器的两条有效诊断，按命令行顺序显示变化。两次环境由测试者标注。报告不会推断 1.15 的安装情况。旧 rc.2 状态仍可查看基础读数，无法还原当时没有保存的帧。
 
-[诊断工具](../bench/sdk_status.py) 只显示保存那一帧的结果，过滤对象地址和历史列表。要求 `player.active_wp` 与当前样本一致，`last_request` 的武器、帧号和结果都与当前样本相符才显示请求。`request=null` 表示该样本无法证明有新请求。状态文件不保证逐帧保存。拒绝解析其他版本、玩家包状态和不完整 JSON。
+### 怎么读双刀数据
 
-## 接入分工
+- 在 `retained_dodges` 查看保留的回避按下沿、可配对数、按键前处于普通库 `20/86–88` 的数量，以及单独的 `bank_520` 数量。分组使用按键**前一条**有效采样，区间为 `<35`、`[35,48)`、`[48,50)`、`>=50`。完整区间的累计数另见运行中 `diagnostics.wp02.data`。不得用这些区间决定战斗许可。
+- `before`、`pressed`、`last_old`、`after` 分别是按键前、按键当次、变化前最后一条、变化后第一条观测。`at` 是当时读取的动画帧，`frame` 是更新编号，`delay` 是更新次数差。旧动作真实的退出时刻可能在两次采样之间。缺失值保持缺失。
+- 原作者首轮共 56 次回避，27 次按键前在普通库，四组计数依次为 12、13、0、2。补充轮共 19 次，`49.08` 和 `49.70` 两次分别延迟 2、1 次更新，`50.56`、`53.82`、`50.64` 三次当次变化，`46.30` 一次延迟 13 次更新。原始逐帧文件未提供。回归采用这些已披露的片段值和延迟，其他姿势与中间帧均为合成输入。
+- `same_signature` 只代表相邻采样动作标识相同且期间收到一次本地进入调用。多次调用、帧倒退、动作变化、采样中断分别记录。进入调用不证明该动作最终生效、命中或成功购买增幅。不能将普通库的 50 帧推断套到 DEMO 的 48 帧、扩展库 520、第二段或落地。
 
-| 模块 | 现状和边界 |
+## 离线验收
+
+```powershell
+python -B tests/check_sdk_diagnostics.py
+python -B tests/check_weapon_sdk.py
+python -B tests/check_sdk_readiness.py
+python -B tests/check_l0_sdk.py
+python -B tests/check_player.py
+python -B bench/kit.py audit
+python -B bench/selftest.py --l0
+```
+
+若已有核验过的公开基线，可加做下列检查。构建器不自动下载原件。
+
+```powershell
+python -B tests/check_weapon_sdk.py --release WB14-AllWeapons-Fluffy.zip
+python -B tests/check_sdk_readiness.py --release WB14-AllWeapons-Fluffy.zip --report
+python -B tests/check_player.py --release WB14-AllWeapons-Fluffy.zip
+```
+
+| 检查 | 本地范围 |
 |---|---|
-| [观察 SDK](L0_SDK.md) | 只读标量快照。武器不能从观察回调取得实体、动作控制器或写入权限。未核实的字段保持空值。 |
-| [玩家宿主](L0_PLAYER.md) | 统一键鼠和手柄输入、会话切换、公共资源、GUI025000 和可逆的护腕动画选择。自研武器一律使用新版主条。已有模型或武器自带动画优先，确认能够安全停用和恢复后才允许改用通用动画。 |
-| 受信武器逻辑 | 决定能否发动、使用哪个动作、何时确认进入、如何处理派生和中断。每次有效操作只经既有结算点付款一次，不额外建表扣豆或计时。 |
-| 太刀 `wp03` | 完整外部 Ascendance 1.15 管理原生动作、界面、增幅、回充、音画。闪避延迟默认关闭，可以手动启用。禁止旧太刀代测。 |
-| 盾斧 `wp09`、操虫棍 `wp10` | 已有玩家实现，是两组不同结算单位的参考。盾斧每格 100 点、基础 25 秒，虫棍每格 200 点、基础 24 秒。新武器参数需要独立证据。 |
-| 双刀 `wp02` | [现有观察模块](../src/native2/weapons/wp02_dual_blades.lua) 继续由原作者记录和测试追溯。不重新生成、不覆盖贡献、不自动变成玩家驱动。 |
-| 其余 10 个槽位 | 以[登记表](registry/weapons.csv)和实际认领为准。大剑、片手剑、大锤、狩猎笛、长枪、铳枪、斩斧、弓、重弩和轻弩可使用当前观察工具。 |
+| [独立诊断](../tests/check_sdk_diagnostics.py) | Lua 5.1 和 5.4 各 20 组，含默认轮询、进入事件、回退、插件错误隔离和记录对比。 |
+| [玩家 SDK](../tests/check_weapon_sdk.py) | 每种环境 68 组，覆盖两个 Lua 宿主模拟和一次 Lua 5.4 打包盾斧，共 204 组。另有 13 组实际脚本路线计数和 19 组清单拒绝。 |
+| [玩家回归](../tests/check_player.py) | 三种起始武器、切换保护、默认和可选闪避延迟、GUI025000、原有资源及收刀出招。详细范围见[玩家文档](L0_PLAYER.md)。 |
+| [历史对照](../tests/check_sdk_readiness.py) | 保留原生可用性基准与早期纯 Lua 草案。含固定基线时为 154 次。`tests/sdk_draft` 不进入任何成品，不能用这组结果代替玩家 SDK 检查。 |
 
-## 实施顺序与退出条件
-
-### 1. 无原生提供方时仍可安全诊断
-
-优先修改 [能力读取](../src/native2/ability.lua)、[观察分派](../src/native2/sdk.lua)、[生命周期](../src/native2/lifecycle.lua) 与 [清单校验](../build.py)。先把“可观测输入和当前姿势”与“已确认原生增幅”分开。为新清单提供明确选择的诊断回调，保持 rc.2 观察器原有的启用条件和清理行为。不借用旧回调发送未经确认的增幅。
-
-- 诊断样本只给武器编号、当前更新序号、连续区间、输入沿、能力可用性和经过有效性检查的可选动作字段。不要把游戏地址、控制器、管理对象或任意 Lua 引用传给插件。
-- 无能力时允许记录 G、Z 和回避输入沿。储备、激活序号和剩余秒数均保持未知。暂停、帐篷、菜单、失控、切换和卸载都要停止采样、结束区间并等待松键。
-- 动作采样要验证本机猎人、控制器、动作对象、第 0 层及其数量。字段不完整时整组作废。轮询无法证明同一动作对象的同名重入。另行核实进入事件后才能将其作为确认依据。
-- 验收要求双刀在无提供方、有提供方但无适配器、实际零储备和失效引用下均可区分。旧观察器不新增回调，不产生动作、扣费、UI 或音画写入。单人实测需分别记录完整 1.15 是否加载。
-
-### 2. 受信玩家适配器和一次性结算
-
-先在盾斧、虫棍各接一条可回退路径。独立于 `src/native2/weapons` 的观察清单，采用显式登记的受信适配器。构建时拒绝同编号重复所有者、未登记资源、未知接口版本，以及对太刀战斗权限的申请。不要修改冻结的 1.x 注册表。
-
-[测试草案](../tests/sdk_draft/intent.lua) 用以下最小流程检验责任边界。名称和测试窗口只供离线验证，没有游戏动作号或实机时间承诺。
-
-1. `sync(view)` 在每次更新检查武器、会话代次、帧、增幅序号、可操作状态和武器返回的支付资格。
-2. `offer(view, deadline)` 接收新按下沿。G 只发动或重开，Z 发动并接本武器的招式。同帧两键沿用现有 Z 优先规则。只允许一笔待确认请求，超时由武器证据确定。
-3. `resolve(view, receipt, event)` 核对武器、会话代次、请求编号、种类、原增幅序号。提交成功和拔刀完成都不能扣费。只有受信武器确认已进入目标动作才可返回一次结算许可，返回前即撤销请求，防止回调重入。观察插件无权构造该回执。
-4. 武器在原结算点再次检查动作和储备。支付失败不得补扣、重试或刷新计时。普通派生不触发新支付。取消、掉帧超时、控制器替换、切换、改变序号及回滚均使旧回执失效。
-5. 用真实的公共支付策略和两种计量规则回放。随后逐个替换为真实动作回调测试，核对拒绝路径、主条、回充、效果和清理。不能仅凭草案返回成功就启用实机动作。
-
-### 3. 打通工具链和资源声明
-
-扩展 [wb.py](../bench/wb.py)、[kit.py](../bench/kit.py)、[selftest.py](../bench/selftest.py) 和两个构建入口。观察包继续只有一个入口和版本说明。玩家包只允许经过审查的武器驱动与资源，禁止扫描后自动执行未知插件。
-
-- 清单检查目标 SDK、武器编号、权限、GUI025000、护腕动画来源和已登记的动作、音效、特效。以 [resources.csv](registry/resources.csv) 和 [moves.csv](registry/moves.csv) 检查编号冲突和 DEMO 证据。
-- 为新增观察器、已有清单迁移、缺失能力、两套 Lua 版本、资源冲突、混装拒绝、重复安装与撤销增加 CI。用临时目录生成样例，不能抢占空闲武器或重建双刀。
-- 改接口版本时同步构建器、清单、模板、迁移、诊断、文档和回归。用户确认前不打正式标签，不改变工作流权限。
-
-### 4. 双刀验证和开放给其余武器
-
-先保留 [#4](https://github.com/OranImp/Wilds-Bracer-WB14/pull/4) 的署名和 [#6](https://github.com/OranImp/Wilds-Bracer-WB14/pull/6) 的迁移历史，再按原作者 [#8](https://github.com/OranImp/Wilds-Bracer-WB14/pull/8) 的实机观察补证据。普通库 20 的 86–88 与扩展库 520 必须分别记录。48 至 50 帧区间仅两个补充样本，过渡帧有外推成分，不能据此硬编码扩展动作窗口或宣称第二段已验证。
-
-先以候选观察对照录制的进入事件，检查重入、漏帧与连续区间。确认真实第一段动作、消费条件和安全回退后再评估战斗接入。让另一把已认领武器用同样流程独立接入，验证模板不依赖双刀或盾斧特例。SDK 验收与 14 把武器各自的完成度分别记录。
-
-## 已有离线证据
-
-| 环境 | 观察能力用例 | 两把武器的草案用例 |
-|---|---:|---:|
-| Lua 5.1，宿主和模拟盾斧 | 11 | 44 |
-| Lua 5.4，宿主和模拟盾斧 | 11 | 44 |
-| Lua 5.4，实际打包盾斧脚本 | 已在上两行检查 | 44 |
-
-共 154 次。无外部资源时可运行其中 110 次。诊断命令行的输入保护与格式拒绝另测。已分别在 `ab95ebb` 与 [#9 的 933c463](https://github.com/OranImp/Wilds-Bracer-WB14/commit/933c463a4dbcecfb7f1ca043e4f96a144be485ab) 的源码副本验证。两份观察包 SHA-256 均为 `424e2738aa109a53bcc6ac21e725683b8181b70a6f9e9fea9c81babf00009a4e`。
-
-[测试入口](../tests/check_sdk_readiness.py) 使用实际打包的观察入口和游戏替身。草案验证既有 `boost.policy.pay` 的支付结果，模拟武器发出动作回执。它没有测试真实动作是否获准、护腕画面、音效、性能或长期稳定性。后续单人验收需另行授权，先备份并演练成对恢复，完整保留原作者太刀 1.15。
+这些组数包含同一场景跨 Lua 版本或不同引擎的重跑。尚未验证新的原生能力提供方、双刀战斗动作、同名重入的实机覆盖率和长期性能。

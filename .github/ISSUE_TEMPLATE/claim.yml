@@ -27,8 +27,8 @@ body:
     id: sdk
     attributes:
       label: 目标分支和 SDK 版本
-      description: 新武器使用 L0 观察 SDK 2.0.0-rc.2 和 GUI025000。请按贡献指南填写目标分支、基线提交及 SDK 版本。
-      placeholder: feat/l0-2-release，提交 SHA，2.0.0-rc.2
+      description: 新武器使用 L0 观察 SDK 2.0.0-rc.3 和 GUI025000。请按贡献指南填写目标分支、基线提交及 SDK 版本。
+      placeholder: main，提交 SHA，2.0.0-rc.3
   - type: textarea
     id: scope
     attributes:

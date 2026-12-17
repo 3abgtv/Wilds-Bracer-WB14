@@ -1,6 +1,6 @@
 # 参与 WB14 开发
 
-**新武器使用 L0 观察 SDK 2.0.0-rc.2。** 从上游最新 `main` 派生功能分支，向 `main` 提交草稿 PR。使用同一检出的 `bench/` 工具，确认存在 `src/native2/sdk.lua`。已有 alpha.2 插件参照[迁移说明](bench/GUIDE.md#迁移已有观察器)和[双刀接入记录](docs/wp02.md)。历史 bench 分支使用 SDK 1.x。
+**新武器使用 L0 观察 SDK 2.0.0-rc.3。** 从上游最新 `main` 派生功能分支，向 `main` 提交草稿 PR。使用同一检出的 `bench/` 工具，确认存在 `src/native2/sdk.lua`。已有 alpha.2 或 rc.2 插件参照[迁移说明](bench/GUIDE.md#迁移已有观察器)和[双刀接入记录](docs/wp02.md)。历史 bench 分支使用 SDK 1.x。
 
 `main` 受保护，须通过 PR、与主线同步、通过 `regression` 并解决评审对话后才能合并。当前最低批准数为 0，维护者可自行审阅后合并。禁止强推或删除主线。
 
@@ -23,7 +23,10 @@ python -m venv .venv
 $py = ".\.venv\Scripts\python.exe"
 & $py -m pip install -r bench/requirements.txt
 & $py -B bench/wb.py demo
+& $py -B bench/wb.py inspect
 & $py -B tests/check_l0_sdk.py
+& $py -B tests/check_sdk_diagnostics.py
+& $py -B tests/check_weapon_sdk.py
 & $py -B tests/check_cb07.py
 & $py -B bench/wb.py existing l0
 & $py -B bench/selftest.py --l0
@@ -32,6 +35,8 @@ $py = ".\.venv\Scripts\python.exe"
 ```
 
 - **新增武器**　`new wpNN slug` 只执行一次，再运行 `check wpNN`。见[详细生成和提交过程](bench/GUIDE.md)。
+- **采集未增幅动作**　创建时加 `--diagnostics` 或在现有清单迁移后使用 `diagnostics wpNN --dry-run` 预览。记录[加载环境与观测限制](docs/SDK_COMPLETION.md)，保留原作者贡献。
+- **接入战斗**　请先核对[玩家 SDK 评审清单](docs/PLAYER_SDK.md#新武器评审清单)。需要独立的请求、实机动作和拒绝证据。
 - **优化太刀、盾斧或虫棍**　见[现有武器回归和修改](bench/EXISTING.md)。不要改被忽略的生成文件。
 - **资源登记、数值查询、观察包构建、诊断**　见[开发工具手册](bench/DEVELOP.md)和[L0 接口](bench/CONTRACT.md)。
 - **用 Agent 开发**　将[工作说明](AGENTS.md)和目标、证据一起提供给 Agent。

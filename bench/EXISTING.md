@@ -2,7 +2,9 @@
 
 新插件从 [L0 观察 SDK](GUIDE.md) 接入。此页用于回归已有路径。请在目标检出目录运行配套工具，避免混用不同分支的生成器。
 
-## 玩家版 2.0.0-rc.2
+## 玩家版 2.0.0-rc.3
+
+[玩家 SDK](../docs/PLAYER_SDK.md)核对武器、会话、原序号、动作路线和一次性付款。`python -B tests/check_weapon_sdk.py` 检查两把武器的授权与拒绝，持有固定公开包时追加 `--release <zip>` 验证实际盾斧回调。
 
 [玩家版](../docs/L0_PLAYER.md)沿用盾斧专属引擎、虫棍动作与完整太刀 1.15。`python -B tests/check_player.py` 模拟三种起始武器。`--release <zip>` 另用校验过的公开包测试实际盾斧引擎，`--hud02 <zip> --ascendance <FMM>` 核对本地完整包和两脚本更新。单独记录原生护腕、计时、重开和恢复验证。禁止使用旧太刀作为替代。
 
@@ -12,6 +14,8 @@
 
 ```powershell
 python -B tests/check_l0_sdk.py
+python -B tests/check_sdk_diagnostics.py
+python -B bench/wb.py inspect wp02
 python -B bench/kit.py audit
 python -B build.py --l0-sdk
 ```
