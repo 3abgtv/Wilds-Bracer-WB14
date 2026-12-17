@@ -58,12 +58,18 @@ return function(mod)
                 local hasL0=(#cr.handlers>0)
                 if not hasL0 and not (plugin and plugin.on_command_prepare) then return end
 
+                -- Most commands never participate in a chord. In particular
+                -- the default 1.15 path should not acquire any command work.
+                local cmd=sdk.to_int64(args[4])
+                if mod.bracer_profiles and not (plugin and plugin.on_command_prepare)
+                    and #cr.handlers==1 and cr.handlers[1].label=="dodge_delay" then
+                    if not mod.dodge_delay.state or not mod.dodge_delay.interested[cmd] then return end
+                end
                 local work=sdk.to_managed_object(args[2])
-                if not work then return end
+                if not work or (mod.live and not mod.live(work)) then return end
                 local okCh,hunter=pcall(function() return work:call("get_Character") end)
                 if not (okCh and mod.input_weapon_is_current(hunter)) then return end
 
-                local cmd=sdk.to_int64(args[4])
                 local opt=sdk.to_int64(args[3])
 
                 local scope=generation
@@ -112,7 +118,7 @@ return function(mod)
                 for _,entry in ipairs(call.l0 or {}) do
                     if entry.handler and entry.handler.apply then
                         local okA,newVal=pcall(entry.handler.apply,entry.ticket,call.cmd,call.opt,val)
-                        if generation~=call.scope then return ret end
+                        if not cr.current(call.scope,call.plugin,call.hunter) then return ret end
                         if okA and type(newVal)=="boolean" then
                             val=newVal
                         elseif not okA then
@@ -131,7 +137,7 @@ return function(mod)
                     end
                 end
 
-                if val~=orig and generation==call.scope and mod.alive and mod.cfg.enabled then
+                if val~=orig and cr.current(call.scope,call.plugin,call.hunter) then
                     cr.overrides=cr.overrides+1
                     return val and sdk.to_ptr(1) or sdk.to_ptr(0)
                 end
@@ -150,10 +156,10 @@ return function(mod)
                     local plugin=mod.active_plugin
                     if not plugin or not plugin.on_cancel_check then return end
                     local ctrl=sdk.to_managed_object(args[2])
-                    if not ctrl then return end
+                    if not ctrl or (mod.live and not mod.live(ctrl)) then return end
                     local cancelIdx=sdk.to_int64(args[3])
                     local scope,hunter=generation,mod.cache.hunter
-                    if not hunter then return end
+                    if not hunter or not cr.current(scope,plugin,hunter) then return end
                     local okP,ticket=pcall(plugin.on_cancel_check,mod,ctrl,cancelIdx)
                     if okP and type(ticket)=="boolean" then
                         st.wb14_cancel={scope=scope,hunter=hunter,plugin=plugin,value=ticket}

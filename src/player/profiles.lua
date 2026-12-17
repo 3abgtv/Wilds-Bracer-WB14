@@ -1,0 +1,79 @@
+-- Player host: no sidecar engine for the long sword and no second combat clock.
+do
+    local ig={boost_initial=200,boost_capacity=600,boost_cost=200,boost_seconds=24,
+        boost_natural_per_second=1,boost_combat_per_second=4,boost_scar=50}
+    local profiles={
+        wp03={owner="Ascendance-1.15",external=true,hud="native",arm="native"},
+        wp09={owner="WB14",hud="catalog",arm="baseline"},
+        wp10={owner="L0-115",hud="catalog",arm="off",dev=ig},
+    }
+    mod.bracer_profiles=profiles
+    mod.bracer_native=ig
+    mod.native2={}
+    mod.stats.native2={}
+    -- Compatibility for hosted plug-ins that inspect the old renderer. No
+    -- factory, prefab, attachment or motion bank exists behind this table.
+    mod.gauntlet_model={stats={state="retired"}}
+    function mod.assign_bracer(p)
+        local id=string.format("wp%02d",p.wp_type)
+        local profile=assert(profiles[id],"unknown player weapon")
+        assert(p.id==id and not p.bracer,"invalid weapon registration")
+        if profile.external then
+            assert(p.external_hud and p.external_gauntlet and p.hosted and not p.engine)
+        else
+            assert(profile.hud=="catalog" and not p.external_hud)
+            -- The existing model adapter requires this marker to keep the
+            -- historical IG audio/renderer disabled. It never owns the mesh.
+            if profile.arm=="off" then p.external_gauntlet=true end
+        end
+        p.bracer=profile
+    end
+    function mod.bracer_rate()
+        local h=mod.cache.hunter
+        local ok,v=pcall(function() return h:call("get_IsCombat") end)
+        return ok and v==true and ig.boost_combat_per_second or ig.boost_natural_per_second
+    end
+
+    local nextReport=0
+    local info={profile="idle"}
+    mod.stats.bracer=info
+    function mod.bracer_report(now,s)
+        local id=s and s.weapon_id
+        if info.weapon~=id then
+            local profile=profiles[id]
+            info={profile=profile and profile.owner or "idle",weapon=id,
+                hud_owner=profile and profile.hud,arm_owner=profile and profile.external and "native" or nil}
+            mod.stats.bracer=info;mod.status_dirty=true;nextReport=0
+        end
+        if not id or profiles[id].external then return end
+        local hud,arm=mod.stats.native_hud.state,mod.stats.bracer_model.state
+        -- A different module may flush its status between periodic reports.
+        -- Keep the snapshot in step with the HUD without adding disk writes.
+        local quiet=now<nextReport and info.serial==s.serial and info.phase==s.phase and info.hud==hud
+            and info.arm==arm and info.visible==s.visible and info.paused==s.paused and info.in_tent==s.in_tent
+        info.serial=s.serial;info.phase=s.phase
+        info.hud=hud;info.arm=arm;info.arm_owner=arm=="external" and "external" or "shared"
+        info.degraded=hud=="catalog_unavailable" or hud=="failed" or arm=="fault"
+        info.cost=s.cost;info.capacity=s.cost*3;info.reserve=s.reserve*s.cost;info.stocks=s.ready_stocks
+        info.remaining=s.remaining;info.duration=s.duration
+        info.visible=s.visible;info.in_tent=s.in_tent;info.paused=s.paused
+        if quiet then return end
+        nextReport=now+2
+        mod.status_dirty=true
+    end
+
+    -- Only serialize numbers, text and flags. Keep dirty state if Windows
+    -- reports a failed replacement, and never attempt it on every render tick.
+    local nextWrite=0
+    function mod.save_status(force)
+        local now=os.clock()
+        if not force and now<nextWrite then return end
+        nextWrite=now+.5
+        local ok,result=pcall(json and json.dump_file,mod.STATUS_FILE,mod.stats)
+        mod.status_dirty=not ok or result==false
+        if mod.status_dirty then
+            mod.stats.status_failures=(mod.stats.status_failures or 0)+1
+            nextWrite=now+2
+        end
+    end
+end

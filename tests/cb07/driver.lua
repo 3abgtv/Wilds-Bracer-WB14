@@ -413,7 +413,11 @@ local function confirm_driver()
         if key=="get_Catalog" then return {call=function()return params end} end
         return get(self,key,...)
     end
-    cb.cache.motion={call=function()return layerObj end}
+    cb.cache.motion={call=function(_,k,slot)
+        if k=="getLayerCount" then return 1 end
+        assert(k=="getLayer" and slot==0,"invalid driver layer read")
+        return layerObj
+    end}
     cb.sword_owner=function()return hunterObj,handling3 end
     cb.player_state=function()return {category=2,index=axe and api.axe_attack_index or api.quick_attack_index} end
     cb.reload_snapshot=function()return {energy=10} end

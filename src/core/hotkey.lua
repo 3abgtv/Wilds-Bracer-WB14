@@ -199,6 +199,11 @@ return function(mod)
         )
     end
 
+    local function binding_at(values,i,kind)
+        if mod.checked_item then return assert(mod.checked_item(values,i,kind),"key list changed") end
+        if kind=="get_size" then return values:get_element(i) end
+        return values:call("get_Item",i)
+    end
     local function read_game_bindings()
         local empty="00000000-0000-0000-0000-000000000000"
         local mkbEnum,rawEnum={},{}
@@ -216,7 +221,7 @@ return function(mod)
         assert(type(n)=="number" and n>0 and n<=512)
         local physical={}
         for i=0,n-1 do
-            local v=raw:get_element(i)
+            local v=binding_at(raw,i,"get_size")
             local guid=v:call("get_InstanceGuid"):call("ToString")
             local rname=rawEnum[v:call("get_Key")]
             if guid and rname and vk_aliases[rname] then
@@ -228,13 +233,14 @@ return function(mod)
         assert(type(cnt)=="number" and cnt>0 and cnt<=512)
         local coreMap,allMap={},{}
         for i=0,cnt-1 do
-            local v=values:call("get_Item",i)
+            local v=binding_at(values,i,"get_Count")
             local cname=mkbEnum[v:call("get_Define")]
             if cname and not cname:match("^DUMMY_") and cname~="MAX" then
                 local keys=v:call("get_Key")
                 local ksz=keys:get_size()
+                assert(type(ksz)=="number" and ksz>=0 and ksz<=512 and ksz%1==0)
                 for j=0,ksz-1 do
-                    local guid=keys:get_element(j):call("ToString")
+                    local guid=binding_at(keys,j,"get_size"):call("ToString")
                     local code=guid~=empty and physical[guid]
                     if code then
                         if not allMap[code] then allMap[code]=cname end

@@ -28,17 +28,24 @@ return function(mod)
         return (okW and wpType or nil),(okH and handling or nil)
     end
 
+    local function readable_action_object(o)
+        if not o then return false end
+        if not mod.observe_only then return true end
+        local ok,valid=pcall(sdk.is_managed_object,o)
+        return ok and valid==true
+    end
+
     function mod.current_action(hunter)
         local h=hunter or mod.cache.hunter
-        if not h then return nil,nil,nil,nil end
+        if not readable_action_object(h) then return nil,nil,nil,nil end
         local ctrl=mod.cache.action_ctrl
         if not ctrl or not mod.same(h,mod.cache.hunter) then
             local ok,c=pcall(function() return h:call("get_BaseActionController") end)
             ctrl=ok and c or nil
         end
-        if not ctrl then return nil,nil,nil,nil end
+        if not readable_action_object(ctrl) then return nil,nil,nil,nil end
         local okA,act=pcall(function() return ctrl:call("get_CurrentAction") end)
-        if not (okA and act) then return nil,nil,nil,nil end
+        if not okA or not readable_action_object(act) then return nil,nil,nil,nil end
         local cat,idx=-1,-1
         local okId,aid=pcall(function() return ctrl:call("get_CurrentActionID") end)
         if okId and aid then

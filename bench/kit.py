@@ -215,7 +215,8 @@ def audit():
             require(reserved["motion",r["bank"]][0]==r["key"] and r["motion"].isdigit(),"Motion mapping mismatch")
     require(not build.sdk_compatible("2.0.0") and not build.sdk_compatible("1.9999.0"),"SDK guard")
     observers = build.l0_observers()
-    require(build.L0_SDK_VERSION.startswith("2.") and build.L0_SDK_VERSION != build.SDK_VERSION,
+    require(build.L0_SDK_VERSION==build.L0_VERSION and build.L0_SDK_VERSION.startswith("2.")
+            and build.L0_SDK_VERSION != build.SDK_VERSION,
             "Separate L0 2.x from the legacy SDK")
     cases = {p.stem for p in (ROOT/"tests").glob("wp[0-9][0-9].lua")}
     require(cases == set(observers), "Observer tests and manifests must match: "+str(cases ^ set(observers)))

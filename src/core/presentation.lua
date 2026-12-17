@@ -17,6 +17,7 @@ do
     ls.stop=ls.seat;ls.moving_cut=ls.launch;ls.insert=ls.entry
     local views={wp03=ls}
     function p.cb_main(visible,editing)
+        if mod.active_plugin and mod.active_plugin.bracer and mod.active_plugin.bracer.hud=="catalog" then return false end
         return mod.active_plugin~=nil and mod.active_plugin.id=="wp09"
             and mod.hud.surface_ready() and mod.cfg.boost_hud~=false and (visible or editing)
             and not mod.native_hud.reserves_main()
@@ -70,13 +71,22 @@ do
         local snap=out or {}
         local plug=mod.active_plugin
         local b=mod.boost
-        local st=(plug and plug.hosted) and (b and b.hosted_view) or (b and b.state)
+        local st
+        if mod.bracer_profiles then st=b.current()
+        elseif plug and plug.hosted then st=b and b.hosted_view
+        else st=b and b.state end
         local hunter=mod.cache and mod.cache.hunter or nil
         local go=mod.cache and mod.cache.go or nil
         local in_tent=b and b.in_tent==true
+        if mod.bracer_profiles and st then
+            if not (mod.valid(st.reserve) and mod.valid(st.remaining) and mod.valid(st.duration)
+                and mod.valid(st.serial) and st.serial>=0 and st.serial%1==0 and st.duration>0
+                and (st.phase=="inactive" or st.phase=="active" or st.phase=="ending")) then st=nil end
+        end
         local visible=mod.alive==true and mod.cfg and mod.cfg.enabled~=false and plug~=nil and st~=nil and hunter~=nil and not in_tent
-        local cost=mod.DEV and mod.DEV.boost_cost or 100
-        local dur=(st and st.duration and st.duration>0) and st.duration or (mod.DEV and mod.DEV.boost_seconds or 25.0)
+        local profile=b and b.profile and b.profile() or mod.DEV or {}
+        local cost=profile.boost_cost or 100
+        local dur=(st and st.duration and st.duration>0) and st.duration or (profile.boost_seconds or 25.0)
         snap.visible=visible
         snap.in_tent=in_tent
         snap.weapon_id=plug and plug.id or nil
@@ -100,8 +110,8 @@ do
     end
     function p.view(id,key,fallback)
         local map=views[id]
-        local g=mod.cfg.beta_camera~=false and map and map[key]
-        if p.stats.stage~=key or p.stats.weapon~=id then
+        local g=mod.cfg.beta_camera~=false and map and map[key] or nil
+        if p.stats.stage~=key or p.stats.weapon~=id or p.stats.demo~=(g~=nil) then
             p.stats.stage=key;p.stats.weapon=id;p.stats.demo=g~=nil
             p.stats.switches=p.stats.switches+1
         end

@@ -1,7 +1,7 @@
 -- MODULE core/dodge_delay
 do
 local initialize=(function()
--- Beta-style Space/Dodge chord delay window: holds immediate dodge briefly (default 35ms on Insect Glaive & Long Sword)
+-- Optional Space/Dodge chord window. Disabled on player installs until selected in F9.
 -- so slightly late partner key presses (R / Attack) upgrade cleanly into Vault / Special Sheathe / chord attacks,
 -- falling back to native dodge if the window expires with no partner input.
 return function(mod)
@@ -19,6 +19,15 @@ return function(mod)
     mod.dodge_delay=dd
     mod.stats.dodge_delay=dd.stats
 
+    -- 1.x wrote scope 1 even on a fresh install. Only a choice made in the
+    -- player build is consent to delay input. Keep the legacy value intact.
+    local player=mod.bracer_profiles~=nil
+    local key=player and "player_dodge_scope" or "dodge_delay_scope"
+    if player then
+        local scope=mod.cfg[key]
+        mod.cfg[key]=(scope==1 or scope==2) and scope or 3
+    end
+
     local function bind_set(dst,names)
         local t=mod.try_bind_enum
         if not t then return end
@@ -32,10 +41,11 @@ return function(mod)
     end
 
     function dd.is_active_for_weapon()
+        if player and (not mod.active_plugin or not mod.alive or mod.boost.paused or mod.boost.in_tent) then return false end
         if not (mod.cfg and mod.cfg.enabled) then return false end
         if (mod.cfg.dodge_delay_ms or 35)<=0 then return false end
-        local scope=mod.cfg.dodge_delay_scope or 1
-        if scope==3 then return false end
+        local scope=mod.cfg[key] or (player and 3 or 1)
+        if scope~=1 and scope~=2 then return false end
         if scope==2 then return true end
         local wp=mod.cache and mod.cache.wp_type
         return wp==10 or wp==3 -- Insect Glaive (10) & Long Sword (3)
@@ -130,7 +140,7 @@ return function(mod)
                 if mod.input and mod.input.is_ui_open and mod.input.is_ui_open() then return nil end
                 return dd.state
             end,function(ticket,cmd,opt,cur)
-                if not ticket or ticket~=dd.state or ticket.seq~=mod.input.action_seq then return nil end
+                if not ticket or ticket~=dd.state or ticket.seq~=mod.input.action_seq or not dd.is_active_for_weapon() then return nil end
                 if ticket.mode~="delaying" and os.clock()>=ticket.expire then dd.state=nil;return nil end
                 if ticket.mode=="delaying" then
                     if dd.dodge_cmds[cmd] then
@@ -162,9 +172,14 @@ return function(mod)
         imgui.text(t.dodge_delay_title or "Beta Space / Dodge Chord Delay")
         if imgui.combo then
             local opts=t.dodge_delay_opts or {"Insect Glaive & Long Sword (Beta Default)","All Weapons","Disabled"}
-            local cs,vs=imgui.combo((t.dodge_delay_scope or "Apply Scope").."###WB14_DodgeScope",mod.cfg.dodge_delay_scope or 1,opts)
-            if cs then mod.cfg.dodge_delay_scope=vs; changed=true end
+            if player then
+                opts=mod.cfg.language=="en" and {"Insect Glaive and Long Sword","All integrated weapons","Off (default)"}
+                    or {"操虫棍和太刀","所有已接入武器","关闭（默认）"}
+            end
+            local cs,vs=imgui.combo((t.dodge_delay_scope or "Apply Scope").."###WB14_DodgeScope",mod.cfg[key] or 1,opts)
+            if cs and (vs==1 or vs==2 or vs==3) then mod.cfg[key]=vs;dd.clear();changed=true end
         end
+        if player and mod.cfg[key]==3 then return changed end
         local curMs=math.floor((mod.cfg.dodge_delay_ms or 35)+0.5)
         local cm,vm=imgui.slider_float((t.dodge_delay_ms or "Delay Window (ms)").."###WB14_DodgeMs",curMs,20.0,150.0)
         if cm then

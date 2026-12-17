@@ -20,14 +20,17 @@ return function(mod)
                 if not mod.alive or not mod.cfg.enabled then return end
                 local plugin=mod.active_plugin
                 if not (plugin and plugin.is_offset_window and mod.cache.hunter and mod.cache.layer) then return end
+                if mod.owns_glaive and (not mod.owns_glaive() or not mod.live(mod.cache.layer)) then return end
                 local act,cat,idx,short=mod.current_action(mod.cache.hunter)
                 local okF,f=pcall(function() return mod.cache.layer:call("get_Frame") end)
-                local frame=(okF and mod.valid(f)) and f or 0.0
+                if not okF or not mod.valid(f) then return end
+                local frame=f
                 local okW,active=pcall(plugin.is_offset_window,mod,act,cat,idx,short,frame)
                 if not (okW and active) then return end
                 local now=os.clock()
                 if now-off.last_clock<0.25 then return end
                 local hnd=mod.cache.handling
+                if mod.owns_glaive and not mod.owns_glaive() then return end
                 if hnd and PARRY_SUCCESS~=nil then
                     local okS=pcall(function() hnd:call("set_ParryState",PARRY_SUCCESS) end)
                     if okS then

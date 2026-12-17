@@ -17,7 +17,13 @@ padState[28]=false
 padState[12]=false
 tick(2,.016)
 assert(p.observation.presses==2,"pad edge must not repeat")
+keyState[0x5A]=true
+tick(3,.016)
+keyState[0x5A]=false
+tick(2,.016)
+assert(p.observation.driver_presses==1 and p.observation.presses==2,"G and Z must stay separate")
 assert(ability._GaugeValue==before and ability._BoostCondition==0)
+assert(p.observation.weapon_drawn==nil and not p.observation.motion_continuous)
 ability._GaugeValue=431.5
 ability._BoostCondition=1
 tick(1,.016)

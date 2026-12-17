@@ -1,7 +1,7 @@
 key,name,status,owner,issue,scope
 wp00,大剑,open,,,
 wp01,片手剑,open,,,
-wp02,双刀,review,@3abgtv,1,裂空回避第一段候选观察及二代迁移
+wp02,双刀,active,@3abgtv,1,裂空回避第一段候选观察（仅开发 SDK）
 wp03,太刀,active,,,
 wp04,大锤,open,,,
 wp05,狩猎笛,open,,,

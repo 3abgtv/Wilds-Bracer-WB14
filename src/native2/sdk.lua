@@ -17,27 +17,31 @@ do
     -- These objects belong to this update. Never export a reference or retain a layer.
     local function read_pose(m,sample)
         local c=m.cache
-        if not live(c.hunter) then return end
+        if not live(c.hunter) or not live(c.handling) or not m.input_weapon_is_current(c.hunter) then return end
         local drawn=c.hunter:call("get_IsWeaponOn")
         if type(drawn)~="boolean" then return end
         if not drawn then sample.weapon_drawn=false;return end
         local controller,component=identity(c.action_ctrl),identity(c.motion)
-        if not controller or not component then return end
+        if not controller or not component or identity(c.hunter:call("get_BaseActionController"))~=controller then return end
         local act,cat,idx,name=m.current_action(c.hunter)
         if type(name)~="string" or name=="" or not index(cat) or not index(idx) then return end
         -- Do not combine a new action with the sequence seen during input sampling.
         local addr=identity(act)
         if not addr or addr~=m.input.last_action_addr or name~=m.input.last_action_short then return end
         local count=c.motion:call("getLayerCount")
-        if not index(count) or count<1 then return end
+        if not index(count) or count<1 or identity(c.motion)~=component then return end
         local layer=c.motion:call("getLayer",0)
         local layer_id=identity(layer)
         if not layer_id then return end
         local bank=layer:call("get_MotionBankID")
+        if not index(bank) or not live(layer) then return end
         local motion=layer:call("get_MotionID")
+        if not index(motion) or not live(layer) then return end
         local frame=layer:call("get_Frame")
-        if not index(bank) or not index(motion) or not m.valid(frame) or frame<0 then return end
-        if not m.input_weapon_is_current(c.hunter) then return end
+        if not m.valid(frame) or frame<0 or identity(layer)~=layer_id then return end
+        if not live(c.hunter) or not live(c.handling) or not m.input_weapon_is_current(c.hunter)
+            or identity(c.motion)~=component or identity(c.action_ctrl)~=controller
+            or identity(c.action_ctrl:call("get_CurrentAction"))~=addr then return end
         sample.weapon_drawn=true
         sample.action_name,sample.action_category,sample.action_index=name,cat,idx
         sample.motion_bank,sample.motion_id,sample.motion_frame=bank,motion,frame
@@ -48,9 +52,9 @@ do
         assert(type(observe)=="function","observer must return a function: "..id)
         local p={id=id,wp_type=tonumber(id:sub(3)),name=id,hosted=true,external_hud=true,
             bracer_animation=own,observer_sdk=version,ready=false}
-        local last_ctrl,last_motion,last_layer
+        local last_ctrl,last_motion,last_layer,last_serial
         local function clear()
-            last_ctrl,last_motion,last_layer=nil,nil,nil
+            last_ctrl,last_motion,last_layer,last_serial=nil,nil,nil,nil
             p.observation=nil
             stats[id]=nil
             mod.status_dirty=true
@@ -72,7 +76,7 @@ do
             end
             if not p.observation or not row.continuous then
                 p.observation={}
-                last_ctrl,last_motion,last_layer=nil,nil,nil
+                last_ctrl,last_motion,last_layer,last_serial=nil,nil,nil,nil
                 stats[id]=p.observation
             end
             -- Do not pass the live host, its sample table, SDK objects or input queues.
@@ -90,8 +94,9 @@ do
                 if not ok then ctrl=nil end
                 if sample.dodge_pressed then m.status_dirty=true end
             end
-            sample.motion_continuous=layer~=nil and ctrl==last_ctrl and motion==last_motion and layer==last_layer
-            last_ctrl,last_motion,last_layer=ctrl,motion,layer
+            sample.motion_continuous=layer~=nil and row.serial==last_serial and ctrl==last_ctrl
+                and motion==last_motion and layer==last_layer
+            last_ctrl,last_motion,last_layer,last_serial=ctrl,motion,layer,row.serial
             local ok,err=pcall(observe,p.observation,sample)
             if not ok then
                 p.on_teardown()

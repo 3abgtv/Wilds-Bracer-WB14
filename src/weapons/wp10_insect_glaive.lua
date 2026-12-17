@@ -63,6 +63,7 @@ return function(mod)
     }
 
     local KNOWN_WP10_ACTIONS={
+        cWpOn={cat=1,idx=0}, -- Verified draw carrier in HUD02 and ARM01.
         cIdle={cat=1,idx=14},
         cBatonUSlash={cat=2,idx=0},
         cBatonWSlash={cat=2,idx=2},
@@ -75,7 +76,7 @@ return function(mod)
 
     local function scan_actions(ctrl)
         p.action_map={}
-        if ctrl then
+        if ctrl and not mod.bracer_profiles then
             for cat=0,12 do
                 local okN,n=pcall(function() return ctrl:call("getActionNum",cat) end)
                 if okN and type(n)=="number" and n>0 and n<4096 then
@@ -126,11 +127,18 @@ return function(mod)
         local entry=carrierShort and p.action_map[carrierShort] or nil
         local carrier=entry and {short=carrierShort,cat=entry.cat,idx=entry.idx} or nil
         if carrierShort and not entry then return false end
+        local player=mod.bracer_profiles~=nil
+        local serial=mod.boost.state.serial
         local ok=mod.motion_player.play({
+            confirm_pose=player and (stageName=="gesture" or stageName=="spiral"),
             can_enter=function()
                 if not p.ready or mod.active_plugin~=p then return false end
+                if player and (not mod.cfg.enabled or mod.boost.paused or mod.boost.in_tent
+                    or mod.input.is_ui_open() or serial~=mod.boost.state.serial
+                    or not mod.input_weapon_is_current(mod.cache.hunter)) then return false end
                 if stageName=="gesture" then return mod.boost.can_activate() end
                 if stageName=="spiral" then
+                    if opts.manual then return mod.boost.can_activate() end
                     if opts.already_active then return mod.boost.is_active() end
                     return mod.boost.is_active() or mod.boost.can_activate()
                 end
@@ -150,7 +158,7 @@ return function(mod)
             ex_window=(stageName=="spiral" or stageName=="kinsect_slash") and ("wp10_"..stageName) or nil,
             lock_weapon_constraint=opts.lock_weapon_constraint==true,
             on_entered=function()
-                if opts.enter then opts.enter() end
+                if opts.enter and opts.enter()==false then return false end
                 p.state.stage=stageName
                 p.state.mot_id=motId
                 p.state.end_frame=endFrame or 120.0
@@ -175,6 +183,7 @@ return function(mod)
         local saved=p.state.speed_applied
         if not saved then return end
         p.state.speed_applied=false
+        if mod.live and (not mod.live(saved.hunter) or not mod.live(mod.cache.hunter)) then return end
         if not mod.same(saved.hunter,mod.cache.hunter) then return end
         local current=speed(saved.hunter)
         if current and math.abs(current-saved.target)<0.0001 then
@@ -183,6 +192,7 @@ return function(mod)
     end
     local function apply_speed(h)
         if not h or p.state.speed_applied then return end
+        if mod.owns_glaive and not mod.owns_glaive(h) then return end
         local base=speed(h)
         if not base or base<=0 then return end
         local target=base*p.aerial_speed
@@ -203,7 +213,7 @@ return function(mod)
     end
     local function sync_handling()
         local hnd=mod.cache.handling
-        if not hnd then clear_handling();return end
+        if not hnd or (mod.live and not mod.live(hnd)) then clear_handling();return end
         local okT,t=pcall(hnd.get_field,hnd,"TrippleUpTimer")
         p.state.triple_up=(okT and mod.scalar(t) or 0)>0
         local okC,clv=pcall(function() return hnd:get_field("ChargeAttackLv") end)
@@ -214,10 +224,13 @@ return function(mod)
 
     local function trigger_multi_extract(hnd)
         if not hnd then return end
+        if mod.owns_glaive and (not mod.owns_glaive() or not mod.live(hnd) or not mod.same(hnd,mod.cache.handling)) then return end
         local okI,ins=pcall(function() return hnd:call("get_Insect") or hnd:get_field("_Insect") end)
-        if okI and ins then
+        if mod.owns_glaive and not mod.owns_glaive() then return end
+        if okI and ins and (not mod.live or mod.live(ins)) then
             pcall(function() ins:set_field("IsAimAttackTrippleExtraGet",true) end)
         end
+        if mod.owns_glaive and not mod.owns_glaive() then return end
         pcall(function() hnd:set_field("IsChargePreSucess",true) end)
         p.stats.multi_extracts=p.stats.multi_extracts+1
     end
@@ -251,7 +264,8 @@ return function(mod)
         local mPen=mod.try_bind_method("app.Wp10Action.cInsectAttackPenetrate","doEnter")
         if mPen then
             sdk.hook(mPen,function(args)
-                if mod.alive and mod.active_plugin==p and mod.boost.is_active() then
+                if mod.alive and mod.active_plugin==p and mod.boost.is_active()
+                    and (not mod.owns_glaive or mod.owns_glaive()) then
                     trigger_multi_extract(mod.cache.handling)
                     if p.state.kinsect_charge>0 then p.stats.powder_triggers=p.stats.powder_triggers+1 end
                 end
@@ -275,6 +289,8 @@ return function(mod)
     end
 
     function p.on_teardown(m,reason)
+        if p.cancel_draw then p.cancel_draw("swap") end
+        p.state.driver_input=nil
         restore_speed()
         clear_handling()
         if mod.motion_player then mod.motion_player.stop(reason or "teardown",false) end
@@ -284,6 +300,7 @@ return function(mod)
     end
 
     function p.on_emergency_reset(m)
+        if p.cancel_draw then p.cancel_draw("reset") end
         restore_speed()
         clear_handling()
         if mod.motion_player then mod.motion_player.stop("emergency_reset",false) end
@@ -297,19 +314,19 @@ return function(mod)
         return play_ex(mot,drawn and 110 or 130,"gesture",drawn and not seamless and "cIdle" or nil,{
             lock_weapon_constraint=not drawn,
             enter=function()
-                mod.boost.activate("gesture",false)
+                if not mod.boost.activate("gesture",false) then return false end
                 p.stats.gestures=p.stats.gestures+1
             end})
     end
 
-    function p.trigger_spiral()
+    function p.trigger_spiral(manual)
         local active=mod.boost.is_active()
-        if not p.ready or (not active and not mod.boost.can_activate()) then return false end
+        if not p.ready or ((manual or not active) and not mod.boost.can_activate()) then return false end
         ensure_actions()
         local carrier=p.action_map["cHoldAttackSuper"] and "cHoldAttackSuper" or (p.action_map["cBatonSpinSlashSuper"] and "cBatonSpinSlashSuper" or "cIdle")
-        return play_ex(8,274,"spiral",carrier,{reenter=carrier~="cIdle",already_active=active,
+        return play_ex(8,274,"spiral",carrier,{reenter=carrier~="cIdle",already_active=active,manual=manual,
             enter=function()
-                if not mod.boost.is_active() then mod.boost.activate("boost_driver",false) end
+                if (manual or not mod.boost.is_active()) and not mod.boost.activate("boost_driver",false) then return false end
                 p.stats.spirals=p.stats.spirals+1
             end})
     end
@@ -400,6 +417,7 @@ return function(mod)
 
     function p.on_cancel_check(m,ctrl,cancelIdx)
         -- Allow Descending Slash to cancel after hit 1 when Boosted
+        if mod.owns_glaive and (not mod.owns_glaive() or not mod.live(mod.cache.layer)) then return end
         if mod.boost.is_active() then
             local _,_,_,short=mod.current_action(mod.cache.hunter)
             if DESC_SLASH_CLASSES[short] and mod.cache.layer then
@@ -410,11 +428,13 @@ return function(mod)
         return nil
     end
 
+    if mod.bind_draw_driver then mod.bind_draw_driver(p,request_carrier) end
     function p.on_tick(m,now)
-        if mod.boost.paused then return end
+        if mod.boost.paused or mod.boost.in_tent then return end
         sync_handling()
         local act,cat,idx,short=mod.current_action(mod.cache.hunter)
         local layer=mod.cache.layer
+        if p.step_draw and p.step_draw(now,short) then return end
 
         -- 3-Extract + Boost aerial attack speed bonus
         if mod.boost.is_active() and p.state.triple_up and AERIAL_CLASSES[short] then
@@ -455,21 +475,27 @@ return function(mod)
         -- Handle buffered Boost / Driver inputs
         local cmd=mod.input.peek()
         if cmd=="boost" then
-            if mod.boost.is_active() then
+            if mod.bracer_profiles and (mod.motion_player.active or mod.motion_player.pending) then
+                -- A custom clip can still report cIdle as its underlying action.
+                -- Do not restart the gesture or spend again before it finishes.
+                mod.input.consume("boost")
+            elseif mod.boost.is_active() and not mod.bracer_profiles then
                 mod.input.consume("boost")
                 mod.boost.activate("restart")
             elseif TORNADO_CLASSES[short] or DESC_SLASH_CLASSES[short] then
-                if mod.boost.can_activate() then
+                if not mod.boost.is_active() and mod.boost.can_activate() then
                     mod.input.consume("boost")
                     mod.boost.activate("mid_combo_seamless",false)
                 end
-            elseif short=="cIdle" or short=="cMove" or not mod.is_weapon_drawn() then
+            elseif short=="cIdle" or short=="cMove" or (not mod.is_weapon_drawn()
+                and (not mod.bracer_profiles or short=="cRun" or short=="cRunStop")) then
                 mod.input.consume("boost")
                 if mod.boost.can_activate() then
                     p.trigger_gesture(false)
                 end
             end
         elseif cmd=="driver" then
+            if p.handle_driver and p.handle_driver(now,short) then return end
             if short=="cIdle" or short=="cMove" then
                 mod.input.consume("driver")
                 p.trigger_spiral()
@@ -509,6 +535,18 @@ return function(mod)
     end
 
     function p.draw_menu(m,t)
+        if mod.bracer_profiles then
+            local zh=mod.cfg.language~="en"
+            local key=m.hotkey.name(m.hotkey.get("driver_key",p.id),m.hotkey.defaults.driver_key)
+            local names=zh and STAGE_LABELS_ZH or STAGE_LABELS_EN
+            imgui.text(string.format(zh and "单按 %s 可从收刀或拔刀状态发动螺旋。" or
+                "Press %s to start the spiral sheathed or drawn.",key))
+            imgui.text(zh and "主动重开消耗一格，普通派生不重复扣除。" or
+                "Manual restarts cost one stock. Follow-ups do not spend another.")
+            imgui.text((zh and "当前动作  " or "Current move  ")..(names[p.state.stage] or (zh and "待机" or "Idle")))
+            if not p.ready then imgui.text(zh and "动作资源未就绪" or "Motion resources unavailable") end
+            return
+        end
         local ds=mod.damage
         imgui.text(string.format("Beta hit stop: %d applied, %d unmatched, last %s",
             ds.stop_applied or 0,ds.stop_unmatched or 0,ds.stop_last or "-"))

@@ -1,7 +1,8 @@
 """Dual-target Fluffy builder for Wilds Bracer 14-weapon Boost framework (WB14).
 
 Supports:
-  python build.py --l0            -> independent native L0 observation package
+  python build.py --l0-sdk        -> independent L0 observation SDK (also --l0)
+  python build.py --l0-player HUD02.zip -> player package and two-script HUD02 update
   python build.py --weapon wp10   -> WB14-Wp10-InsectGlaive-Fluffy.zip
   python build.py --all           -> WB14-AllWeapons-Fluffy.zip
   python build.py                 -> builds every registered standalone and all
@@ -27,10 +28,10 @@ FONTS_DIR = ASSETS_DIR / "fonts"
 NATIVE_SHARED_DIR = ASSETS_DIR / "native_shared"
 
 VERSION = "1.2.2"
-L0_VERSION = "2.0.0-alpha.2"
+L0_VERSION = "2.0.0-rc.2"
 # Only the original three modules use the 1.x SDK and the old package builder.
 SDK_VERSION = "1.0.0"
-L0_SDK_VERSION = "2.0.0-alpha.2"
+L0_SDK_VERSION = L0_VERSION
 LEGACY_KEYS = frozenset(("wp03", "wp09", "wp10"))
 
 
@@ -312,6 +313,30 @@ def check_observer_source(source: str, name: str) -> None:
         raise ValueError(f"{name}:{line}: unsupported observer API {match[0]!r}. See bench/CONTRACT.md")
 
 
+def observer_module(path: Path, data: dict) -> Path:
+    """Validate a manifest and its source together, also before a version migration."""
+    directory = SRC_DIR / "native2/weapons"
+    key = path.stem
+    if path.parent != directory or path.resolve() != path or not re.fullmatch(r"wp(?:0[0-9]|1[0-3])", key) or key in LEGACY_KEYS:
+        raise ValueError(f"Invalid or reserved observer ID: {key}")
+    fields = {"id", "module", "sdk", "hud", "bracer_animation"}
+    if not isinstance(data, dict) or set(data) != fields or data["id"] != key:
+        raise ValueError(f"Invalid observer manifest: {path.name}")
+    if data["sdk"] != L0_SDK_VERSION:
+        hint = f". Run python -B bench/wb.py migrate {key}" if data["sdk"] == "2.0.0-alpha.2" else ""
+        raise ValueError(f"Incompatible observer SDK: {key} requires {L0_SDK_VERSION}{hint}")
+    if data["hud"] != "GUI025000" or type(data["bracer_animation"]) is not bool:
+        raise ValueError(f"{key} requires GUI025000 and a boolean bracer_animation capability")
+    module = data["module"]
+    if not isinstance(module, str) or not re.fullmatch(key + r"_[a-z][a-z0-9_]{0,39}\.lua", module):
+        raise ValueError(f"Bad observer module name: {key}")
+    file = directory / module
+    if not file.is_file() or file.resolve() != file:
+        raise ValueError(f"Missing or linked observer: {module}")
+    check_observer_source(file.read_text("utf8"), module)
+    return file
+
+
 def l0_observers() -> dict[str, dict]:
     """Discover every observer by its manifest. Reject silently ignored 1.x additions."""
     if set(WEAPON_REGISTRY) != LEGACY_KEYS:
@@ -324,23 +349,8 @@ def l0_observers() -> dict[str, dict]:
     modules = set()
     for path in sorted(directory.rglob("*.json")):
         key = path.stem
-        if path.parent != directory or path.resolve() != path or not re.fullmatch(r"wp(?:0[0-9]|1[0-3])", key) or key in LEGACY_KEYS:
-            raise ValueError(f"Invalid or reserved observer ID: {key}")
         data = json.loads(path.read_text("utf-8-sig"))
-        fields = {"id", "module", "sdk", "hud", "bracer_animation"}
-        if not isinstance(data, dict) or set(data) != fields or data["id"] != key:
-            raise ValueError(f"Invalid observer manifest: {path.name}")
-        if data["sdk"] != L0_SDK_VERSION:
-            raise ValueError(f"Incompatible observer SDK: {key} requires {L0_SDK_VERSION}")
-        if data["hud"] != "GUI025000" or type(data["bracer_animation"]) is not bool:
-            raise ValueError(f"{key} requires GUI025000 and a boolean bracer_animation capability")
-        module = data["module"]
-        if not isinstance(module, str) or not re.fullmatch(key + r"_[a-z][a-z0-9_]{0,39}\.lua", module):
-            raise ValueError(f"Bad observer module name: {key}")
-        file = directory / module
-        if not file.is_file() or file.resolve() != file:
-            raise ValueError(f"Missing or linked observer: {module}")
-        check_observer_source(file.read_text("utf8"), module)
+        file = observer_module(path, data)
         modules.add(file)
         found[key] = data
     if set(directory.rglob("*.lua")) != modules:
@@ -376,8 +386,8 @@ def build_l0(out: Path) -> Path:
     parts.extend(("end", (SRC_DIR / "core/bootstrap.lua").read_text("utf8"),
                   "initialize_bootstrap(mod,initialize_runtime)", "return mod", ""))
     out.mkdir(exist_ok=True, parents=True)
-    target = out / f"WB14-L0-{L0_VERSION}.zip"
-    info = (f"name=WB14 L0 (developer observer)\nversion={L0_VERSION}\nauthor=WB14 contributors\n"
+    target = out / f"WB14-L0-SDK-{L0_VERSION}.zip"
+    info = (f"name=WB14 L0 SDK (developer observer)\nversion={L0_VERSION}\nauthor=WB14 contributors\n"
             f"description=Observer SDK {L0_SDK_VERSION}. Do not combine with other WB14 packages.\n")
     with zipfile.ZipFile(target, "w") as archive:
         archive.writestr(zipfile.ZipInfo("modinfo.ini"), info)
@@ -387,10 +397,24 @@ def build_l0(out: Path) -> Path:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--l0", action="store_true", help="Build the L0 native observer only")
+    ap.add_argument("--l0", "--l0-sdk", action="store_true", help="Build the L0 observation SDK only")
+    ap.add_argument("--l0-player", type=Path, metavar="ZIP", help="Build from pinned HUD02 or public v1.2.2-test resources")
+    ap.add_argument("--hud-template", type=Path, help="Unmodified wp00_eua.user.3 (required with public resources)")
+    ap.add_argument("--ascendance", type=Path, metavar="FMM", help="Also compare all 32 original 1.15 files against the supplied archive")
     ap.add_argument("--weapon", help="Build standalone package for a specific weapon key (e.g. wp10)")
     ap.add_argument("--all", action="store_true", help="Build unified All-Weapons bundle")
     args = ap.parse_args()
+    if args.l0_player:
+        if args.l0 or args.weapon or args.all:
+            ap.error("--l0-player is a separate target")
+        from tools import build_player
+        folder = build_player.make(args.l0_player, args.ascendance, template=args.hud_template)
+        print(f"BUILT {folder}")
+        for p in sorted(folder.glob("*.zip")):
+            print(f"{p.name} sha256={sha256(p.read_bytes())}")
+        return
+    if args.ascendance or args.hud_template:
+        ap.error("--ascendance and --hud-template require --l0-player")
     if args.l0:
         if args.weapon or args.all:
             ap.error("--l0 is a standalone target")

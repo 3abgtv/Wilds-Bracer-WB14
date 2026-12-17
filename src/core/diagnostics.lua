@@ -76,7 +76,9 @@ do
             if not d.values or #d.values==0 then imgui.text("No numeric damage samples") end
             for _,line in ipairs(d.values or {}) do imgui.text(line) end
         end
-        imgui.text(string.format("Boost %s  %.1f / 300   %.2f s",b.phase or "-",b.reserve or 0,b.remaining or 0))
+        if b.phase then
+            imgui.text(string.format("Boost %s  %.1f / %.0f   %.2f s",b.phase,b.reserve or 0,(mod.boost.profile and mod.boost.profile() or mod.DEV).boost_capacity,b.remaining or 0))
+        end
         imgui.text(string.format("Post hits %d  Attack MV %s (not final damage)",d.hits,tostring(d.attack or "-")))
         imgui.text(string.format("Lua tick %.3f ms  max %.3f ms",perf.last_ms or 0,perf.max_ms or 0))
     end

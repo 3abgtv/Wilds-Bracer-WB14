@@ -1,0 +1,265 @@
+"""Run the source-built player, plus optional replay with the exact packaged CB engine."""
+import argparse
+import io
+import json
+import re
+from pathlib import Path
+import sys
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from bench.existing import literals, lua51, lua54, runtime
+from tools import build_player as player
+from tools import build_cb07 as cb
+from check_cb07 import fixture
+
+
+def read(name):
+    return (ROOT / "tests/player" / (name + ".lua")).read_text("utf8")
+
+
+MOCK = literals(ROOT / "test_wb14.py", {"MOCK_HEADER", "TESTS", "HOSTED_ENGINE_STUB"})
+TICK, MARK, _ = MOCK["TESTS"].partition("-- 1. Bootstrap")
+assert MARK
+STUB = MOCK["HOSTED_ENGINE_STUB"].split('package.loaded["wb14.wp09_engine"] = ', 1)[1]
+assert "wp03" not in STUB
+STUB = ('local e=' + STUB + '\ne.wb14=_G.WB14_HOST;e.player_version=e.wb14.VERSION\n'
+        'local function no()return false end\n'
+        'e.driver115={key_confirm=no,begin_draw=no,step_draw=no,cancel_draw=no,can_settle=no};return e')
+BOOT, SEP, _ = fixture("setup.lua").partition("local function observer()")
+assert SEP
+MODEL, SEP, CASES = fixture("model.lua").partition("-- MODEL CASES")
+assert SEP
+DRAW_BASE, SEP, _ = fixture("driver.lua").partition('if cb_case=="sword" or cb_case=="axe" then')
+assert SEP and "local function confirm_driver()" in DRAW_BASE
+DRAW_MODES = ("stowed draw_hold draw_sample draw_restart draw_repeat draw_nested draw_axe "
+              "draw_empty draw_error draw_reject draw_sample_timeout draw_timeout draw_expire draw_skipped "
+              "draw_interrupt draw_pause draw_tent draw_disabled draw_conflict draw_dodge draw_g draw_menu "
+              "draw_dead draw_swap draw_epoch draw_other draw_release draw_block draw_serial bad_pose "
+              "draw_stale_pose wrong_mode not_drawn attack_reject settle_epoch settle_area "
+              "draw_lag draw_late draw_rebind draw_map_lost draw_leaving draw_off draw_unready "
+              "draw_sword_off draw_guard draw_new_host draw_attack draw_motion_stop "
+              "stale_start dead_start stale_idle stale_id dead_action dead_ctrl foreign_body").split()
+
+
+def case(lib, host, engine, first, mode, test, setup=None, before="", **params):
+    lua = runtime(lib)
+    g = lua.globals()
+    g.cb_case = g.failure_case = g.player_case = mode
+    for k, v in params.items():
+        g[k] = v
+    header = MOCK["MOCK_HEADER"].replace("local wpType=10", f"local wpType={first}")
+    lua.execute("package.preload['wb14.wp09_engine']=function(...)\n" + (engine or STUB) + "\nend")
+    # Keep REFramework callbacks in the same Lua state, but separate runtime
+    # and mock locals exactly like an installed autorun file.
+    g.load_player = lua.execute("return function()\n" + host + "\nend", name="@player/host.lua")
+    code = "\n".join((header, read("references"), before, "local mod=load_player()", TICK,
+                      fixture("setup.lua") if setup is None else setup, test))
+    try:
+        lua.execute(code, name="@player/" + mode + ".lua")
+    except Exception as exc:
+        print("FAILED", lua.lua_implementation, first, mode, params)
+        for number in re.findall(r"player/[\w_]+\.lua:(\d+)", str(exc))[:3]:
+            if int(number) <= len(code.splitlines()):
+                print(number, code.splitlines()[int(number)-1])
+        raise
+
+
+def replay(lib, host, engine):
+    modes = ["hud", "missing", "foreign", "catalog", "no_selector"]
+    if engine:
+        modes.extend("sword axe invalid reject switch replay ignition".split())
+        modes.extend("g_sword g_axe g_stowed g_hold g_twice g_empty g_zero_layers g_no_draw g_tent g_disabled "
+                     "g_expire g_stale g_swap g_lost g_reject g_shrink g_late_block g_miss g_pause".split())
+    faults = "normal setter race reload observer draw takeover charge".split()
+    # Test provider arbitration directly during loss of the SDK or competing
+    # global. Whole-host shutdown for the same conditions is checked separately.
+    checks = CASES.replace("local function advance() tick(4,.1) end", """
+        local function advance()
+            if not sdk.is_managed_object or _G.WildsBracer_Wp09 or _G.WildsBracer_Wp10 then
+                model.sync(now,mod.presentation.active_state())
+            else tick(4,.1) end
+        end""")
+    model = MODEL + """
+        keyState[71]=true;tick(5,.016);keyState[71]=false;tick(1,.016)
+        assert(b.is_active() and s.serial==1 and s.reserve==400)
+        tick(1,.016) -- model requires two matching samples after pose confirmation
+    """ + checks
+    total = 0
+    for first in (9, 10, 3):
+        if engine:
+            for mode in DRAW_MODES:
+                case(lib, host, engine, first, mode, DRAW_BASE + read("wp09_draw"))
+                total += 1
+        for mode in modes + faults + (["boot"] if first == 9 else []):
+            case(lib, host, engine, first, mode, model if mode in faults else fixture("driver.lua"),
+                 BOOT if mode == "boot" else None)
+            total += 1
+    print("PASS", runtime(lib).lua_implementation, total, "CB07 replays", "packaged engine" if engine else "host bridge")
+
+
+def player_cases(lib, host, engine):
+    total = 0
+    for first in (3, 9, 10):
+        case(lib, host, engine, first, "settings", read("menu"), BOOT)
+        case(lib, host, engine, first, "preferences", read("preferences"), BOOT, """
+            local prefsFile="wb14_native2_animation.json"
+            local loads,writes=0,0
+            local readJSON,saveJSON=json.load_file,json.dump_file
+            json.load_file=function(file)
+                if file~=prefsFile then return readJSON(file) end
+                loads=loads+1
+                return {wp10="common",wp02="common",wp00="bogus"}
+            end
+            json.dump_file=function(file,data)
+                if file~=prefsFile then return saveJSON(file,data) end
+                writes=writes+1
+                assert(data.wp02=="common" and not data.wp00 and not data.wp10)
+                return true
+            end
+        """)
+        total += 2
+        for old, current in [(None, None), (1, None), (2, None), (3, None), (3, 1), (1, 2),
+                             (1, 3), (2, 1.5), (2, "1")]:
+            case(lib, host, engine, first, "dodge", read("dodge"), BOOT, legacy_scope=old, player_scope=current)
+            total += 1
+    for mode in ("stowed drawn restart ordinary empty rejected timeout swap interrupt dodge tent disabled "
+                 "menu no_layer carrier_timeout carrier_rejected no_pose stale").split():
+        case(lib, host, engine, 10, mode, read("glaive"), BOOT)
+        total += 1
+    for mode in "holstered drawn no_stock reject stale_pose switch pause lost_layer disabled".split():
+        case(lib, host, engine, 10, mode, read("gesture"), BOOT)
+        total += 1
+    for mode in ("normal own switch native refuse restore_fail late declared visible alien dead lost_parent layers "
+                 "no_clip foreign_clip shrink reject_clip swap takeover expired replaced restart interrupt last_claim").split():
+        case(lib, host, engine, 10, mode, MODEL + read("animation"))
+        total += 1
+    for mode in ("list array bindings audio_bank audio_template audio_row audio_live audio_dead audio_foreign").split():
+        case(lib, host, engine, 10, mode, read("collections"))
+        total += 1
+    for mode in ("stale_hit dead_hit dead_handling mid_clone invalid_check live_hit stale_cond swap_back "
+                 "stale_command mid_command stale_visual stale_extract stale_offset").split():
+        case(lib, host, engine, 10, mode, read("hooks"))
+        total += 1
+    for mode in ("layer_bounds lost_layer lost_body no_sdk no_master other override duplicate carry reset hit stale_gui "
+                 "stale_instance wrong_gui bad_view hud_only catalog_guard nan status bank_shrink bank_resize "
+                 "bank_dead bank_recovered fresh_report").split():
+        case(lib, host, engine, 10, mode, read("safety"))
+        total += 1
+    print("PASS", runtime(lib).lua_implementation, total, "player cases", "packaged engine" if engine else "host bridge")
+
+
+def integration(path, original):
+    with tempfile.TemporaryDirectory() as folder:
+        output = player.make(path, original, Path(folder))
+        assert output == player.make(path, original, Path(folder))
+        manifest = json.loads((output / "manifest.json").read_bytes())
+        for name, digest in manifest["packages"].items():
+            data = (output / name).read_bytes()
+            assert cb.sha(data) == digest
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                names = archive.namelist()
+                hashes = manifest["after"] if "update" in name else manifest["files"]
+                assert names == sorted(hashes)
+                assert all(cb.sha(archive.read(n)) == hashes[n] for n in names)
+                assert not any(n.startswith("reframework/images/WB14_HUD/") or
+                               n.lower().endswith((".dll", ".pak", ".toml", ".json", "gauntlet.pfb.18")) for n in names)
+                assert archive.read(cb.MAIN) == player.host()
+                assert {n for n in names if n.endswith(".lua")} == {cb.MAIN, cb.CB}
+                assert all(cb.sha(archive.read(n)) == h for n, h in manifest["after"].items())
+                engine = archive.read(cb.CB).decode()
+        print("PASS reproducible player and HUD02 update", manifest["packages"])
+        replay(lua54, player.host().decode(), engine)
+        player_cases(lua54, player.host().decode(), engine)
+        return manifest
+
+
+def invalid_inputs():
+    with tempfile.TemporaryDirectory() as tmp:
+        file = Path(tmp)/"bad"
+        for fn, size in ((player.inputs, 7), (player.inputs, 60568158), (player.inputs, 40141587),
+                         (player.original_files, 43368907), (player.catalog, 6208)):
+            with file.open("wb") as stream:
+                stream.truncate(size)
+            try:
+                fn(file)
+            except ValueError:
+                continue
+            raise AssertionError(f"{fn.__name__} accepted unverified {size}-byte input")
+    print("PASS donor, original and template mismatch rejection")
+
+
+def mismatched_engines(lib):
+    for owner in ("missing", "stale", "foreign", "incomplete"):
+        injected = """
+            local ownedEngine={cfg={},boost={},alive=true,shutdown=function()shutdowns=shutdowns+1 end}
+            shutdowns=0
+            if player_case=="foreign" then ownedEngine.wb14={} end
+            package.preload['wb14.wp09_engine']=function()
+                if player_case=="missing" then error("missing sidecar") end
+                ownedEngine.wb14=ownedEngine.wb14 or _G.WB14_HOST
+                if player_case=="incomplete" then
+                    ownedEngine.player_version=ownedEngine.wb14.VERSION
+                    ownedEngine.driver115={key_confirm=function()return true end}
+                end
+                return ownedEngine
+            end
+        """
+        case(lib, player.host().decode(), None, 9, owner, """
+            tick(20,.1)
+            assert(mod.alive and not mod.active_plugin and not mod.boost.current())
+            assert(mod.weapon_host.stats.load_errors==1 and not mod.weapons[9].engine)
+            local discarded=player_case=="stale" or player_case=="incomplete"
+            assert(shutdowns==(discarded and 1 or 0))
+            assert(ownedEngine.alive==not discarded and _G.WB14_HOST==nil)
+            wpType=3;tick(3,.016)
+            assert(mod.active_plugin.id=="wp03" and mod.active_plugin.external_hud)
+            wpType=10;tick(3,.016);assert(mod.active_plugin.id=="wp10")
+        """, "", injected)
+    print("PASS", runtime(lib).lua_implementation, "missing, stale, foreign and incomplete sidecars")
+
+
+def release_check(path, manifest, template):
+    from bench.existing import BASELINE
+    assert player.PUBLIC == BASELINE
+    files, scripts, expected = player.inputs(path)
+    assert expected == BASELINE and len(files)==242 and set(scripts)=={cb.MAIN, cb.CB}
+    assert not any("wp03" in n or "ls_boost" in n or "/ls_" in n for n in files)
+    if manifest:
+        assert cb.hashes(scripts) == manifest["after"]
+        assert all(cb.sha(data)==manifest["files"][name] for name,data in files.items())
+    else:
+        engine = scripts[cb.CB].decode()
+        replay(lua54, scripts[cb.MAIN].decode(), engine)
+        player_cases(lua54, scripts[cb.MAIN].decode(), engine)
+    if template:
+        with tempfile.TemporaryDirectory() as tmp:
+            output = player.make(path, out=Path(tmp), template=template)
+            result = json.loads((output/"manifest.json").read_bytes())
+            assert not manifest or result == manifest
+            print("PASS public build", result["packages"])
+    else:
+        print("PASS public scripts and 242 WB14 resources. No retail HUD template in this check.")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--hud02", type=Path)
+    ap.add_argument("--ascendance", type=Path)
+    ap.add_argument("--release", type=Path, help="Run the real CB engine from the verified public donor")
+    ap.add_argument("--hud-template", type=Path)
+    args = ap.parse_args()
+    if args.ascendance and not args.hud02:
+        ap.error("--ascendance requires --hud02 in this comparison")
+    if args.hud_template and not args.release:
+        ap.error("--hud-template requires --release")
+    invalid_inputs()
+    for lib in (lua51, lua54):
+        mismatched_engines(lib)
+        replay(lib, player.host().decode(), None)
+        player_cases(lib, player.host().decode(), None)
+    verified = integration(args.hud02, args.ascendance) if args.hud02 else None
+    if args.release:
+        release_check(args.release, verified, args.hud_template)

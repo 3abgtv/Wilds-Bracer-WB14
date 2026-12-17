@@ -22,16 +22,29 @@ return function(mod)
         run("register_plugins",mod.register_all_plugins,mod)
     end
 
-    mod.alive=true
+    mod.alive=not mod.bracer_profiles or okCore==true
     mod.stats.ready=okCore==true
 
     function mod.tick()
         if not mod.alive then return end
         local t0=os.clock()
         local now=t0
-        run("sync_player",mod.sync_player)
+        if mod.player_conflict and mod.player_conflict(mod) then
+            mod.fail("host","Another WB14 runtime became active")
+            mod.shutdown()
+            return
+        end
+        if not run("sync_player",mod.sync_player) and mod.bracer_profiles then
+            run("abort",mod.teardown_active,"sync_failed")
+            mod.cache={}
+            return
+        end
         run("pause",mod.boost.observe_pause)
         run("input",mod.input.update)
+        if mod.bracer_profiles and (not mod.active_plugin or not mod.cfg.enabled or mod.boost.paused or mod.boost.in_tent) then
+            mod.input.buf=nil;mod.input.pending_boost=nil;mod.input.clear_ex_window()
+            if mod.active_plugin and mod.active_plugin.cancel_draw then mod.active_plugin.cancel_draw("interrupted") end
+        end
         if mod.diag.enabled then run("diagnostics",mod.diag.sample,now) end
         -- Disabled modules still need the falling edge of the global switch.
         if mod.weapon_host then run("host.sync",mod.weapon_host.sync_all) end
@@ -46,6 +59,8 @@ return function(mod)
         if mod.gauntlet_model and mod.gauntlet_model.sync then run("gauntlet_model.sync",mod.gauntlet_model.sync,now,snap) end
         if mod.native_hud and mod.native_hud.sync then run("native_hud.sync",mod.native_hud.sync,now,snap) end
         if mod.hud and mod.hud.step_snapshot then run("hud.snapshot",mod.hud.step_snapshot) end
+        if mod.sync_bracer then run("bracer",mod.sync_bracer,now,snap) end
+        if mod.bracer_report then run("bracer.report",mod.bracer_report,now,snap) end
         local dtMs=(os.clock()-t0)*1000
         local pf=mod.stats.perf or {ticks=0,max_ms=0,last_ms=0}
         pf.ticks=(pf.ticks or 0)+1;pf.last_ms=dtMs
@@ -83,7 +98,11 @@ return function(mod)
         if mod.dodge_delay then mod.dodge_delay.clear() end
         if mod.input then mod.input.clear() end
         mod.alive=false
-        mod.save_status()
+        if mod.bracer_profiles then
+            mod.cache={}
+            if _G[mod.GLOBAL_KEY]==mod then _G[mod.GLOBAL_KEY]=nil end
+        end
+        mod.save_status(true)
     end
 
     if re and re.on_application_entry then

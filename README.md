@@ -1,36 +1,62 @@
-# WB14 L0 2.0.0-alpha.2
+# WB14 L0 2.0.0-rc.2
 
 WB14 是《怪物猎人 荒野》的增幅护腕开发项目。14 个武器槽位用于分工。太刀、盾斧和操虫棍各有实机验证记录，双刀已接入二代观察包并完成离线验证。
 
 [开发指南](bench/GUIDE.md) · [接口](bench/CONTRACT.md) · [武器登记](docs/registry/weapons.csv) · [贡献说明](CONTRIBUTING.md) · [MIT License](LICENSE)
 
+**后续武器从最新 [`main`](https://github.com/OranImp/Wilds-Bracer-WB14/tree/main) 派生功能分支，向 `main` 提交草稿 PR。** 记录基线提交，使用同一检出的生成器和[观察 SDK](docs/L0_SDK.md)，清单版本填 `2.0.0-rc.2`。已有 alpha.2 插件按[迁移步骤](bench/GUIDE.md#迁移已有观察器)更新。
+
+| 用途 | 构建命令 | 内容 |
+|---|---|---|
+| 开发新武器 | `python -B build.py --l0-sdk` | 读取按键、储备、增幅序号、动作与动画帧。仅在可靠样本中提供动作信息。 |
+| 使用三把已接入武器 | `python -B build.py --l0-player <zip>` | 太刀 1.15、盾斧和虫棍的玩家宿主。依赖与资源见[玩家版说明](docs/L0_PLAYER.md)。 |
+
+两种包使用相同版本号，分开构建和安装。新增观察器不会自动进入玩家版。动作执行与结算仍由已接入的武器负责。
+
+## [玩家版 2.0.0-rc.2](docs/L0_PLAYER.md)
+
+保留完整 Ascendance Long Sword 1.15。盾斧和操虫棍各自处理动作、扣费和回充，L0 负责输入、切换、通用护腕与新版 GUI025000。**闪避延迟默认关闭，太刀仍在可选范围内。** 需要时按 F9，在按键页选择“操虫棍和太刀”或“所有已接入武器”。旧配置不会自动开启该延迟。
+
+盾斧与操虫棍默认单按 **G 只开增幅或重开**，单按 **Z 开增幅并出对应招式**。收刀 Z 会先请求拔刀。盾斧按拔刀后的剑、斧模式选择招式，虫棍接相杀大车轮。每次成功扣一格，拔刀本身不扣费。按键可在 F9 修改。
+
+本候选已通过离线回归。上轮实机确认了盾斧的格数、计时、蓝色特效与到期清理，同时发现收刀 Z 只开增幅。rc.2 已修正该路径，仍需实机确认。查看[验收记录、依赖、构建与恢复](docs/L0_PLAYER.md)。仓库不附带原作者 1.15，请勿叠装多份 WB14 入口。
+
 ## 当前可验证的内容
 
 | 路径 | 作用 | 限制 |
 |---|---|---|
-| [L0 观察 SDK 2.0.0-alpha.2](docs/L0_ALPHA.md) | 观察本地猎人、武器切换、输入、原生储备、增幅序号和 GUI025000 状态。提供护腕动画来源选择接口。 | 独立观察包不执行战斗动作。缺少已验证的原生请求入口时返回 `unavailable`。 |
-| [双刀 wp02](docs/wp02.md) | 在可信的增幅区间内，观察四种鬼人闪身和新的回避输入，记录裂空回避第一段候选。 | 仅用于开发诊断。未接入实机增幅请求、专属动作、伤害或落地派生。 |
+| [玩家版 2.0.0-rc.2](docs/L0_PLAYER.md) | 三把武器共用一个宿主。盾斧和虫棍区分直接增幅与拔刀出招，太刀保留 1.15。 | 需要完整 1.15 和匹配的本地资源。盾斧自动拔刀、G 连续重开和跨武器实战仍待验收。 |
+| [L0 观察 SDK 2.0.0-rc.2](docs/L0_SDK.md) | 观察本地猎人、武器切换、输入、原生储备、增幅序号和 GUI025000 状态。提供护腕动画来源选择接口。 | 独立观察包不执行战斗动作。缺少已验证的原生请求入口时返回 `unavailable`。 |
 | [盾斧 CB07 兼容候选](docs/CB07.md) | 在固定 HUD02 基线上保留武器引擎，处理 G 重开动作、新版计时与储备显示，以及直接进场时的前臂特效。 | 直接以盾斧进场已确认特效可见。实测为收刀 G 首开、拔刀 Z 重开，拔刀 G 重开仅通过离线测试。完整构建需要指定的 HUD02 输入包。 |
+| [双刀 wp02](docs/wp02.md) | 在可信的增幅区间内，观察四种鬼人闪身和新的回避输入，记录裂空回避第一段候选。 | 仅用于开发诊断。未接入实机增幅请求、专属动作、伤害或落地派生。 |
 | [历史兼容回归](bench/EXISTING.md) | 单独检查既有盾斧和操虫棍逻辑。 | 仅用于维护。新插件使用二代清单。 |
 
-**太刀完整保留 Ascendance 1.15。** 自研武器统一使用新版 GUI025000。武器已有护腕表现时优先使用自身来源。各武器保留原有回充规则。不要将观察包、HUD02 差异包和其他 WB14 入口叠装。仓库不提供 1.15 原件。
+武器自带护腕动画优先。提供可逆开关的武器可选择 L0 通用动画。现有模型归属不清或引用失效时，L0 跳过接管。
 
 ## 快速验证
 
-从最新 `main` 派生开发分支，使用同一检出目录和 Python 3.12。装好 [Lua 运行时依赖](bench/requirements.txt) 后在仓库根执行以下命令。
+从上述开发基线派生分支，使用同一检出目录和 Python 3.12。装好 [Lua 运行时依赖](bench/requirements.txt) 后在仓库根执行以下命令。
 
 ```powershell
 python -B bench/wb.py demo
-python -B tests/check_l0_alpha.py
 python -B bench/wb.py check wp02
+python -B tests/check_l0_sdk.py
 python -B tests/check_cb07.py
+python -B tests/check_player.py
 python -B bench/wb.py existing l0
 python -B bench/kit.py audit
 python -B bench/selftest.py --l0
-python -B build.py --l0
+python -B build.py --l0-sdk
 ```
 
-构建结果为 `dist/WB14-L0-2.0.0-alpha.2.zip`。盾斧差异包有[单独的构建、验收与恢复步骤](docs/CB07.md)。两条路径都不会自动安装或启动游戏。实机只在授权的单人环境中测试，先备份并验证恢复。
+以上命令生成观察包 `dist/WB14-L0-SDK-2.0.0-rc.2.zip` 并运行本地模拟。持有指定 HUD02 和原作者 1.15 包时，在同一目录构建玩家版。
+
+```powershell
+python -B tests/check_player.py --hud02 WB14-L0-115-HUD02.zip --ascendance Ascendance_Long_Sword_v1.15_FMM.zip
+python -B build.py --l0-player WB14-L0-115-HUD02.zip --ascendance Ascendance_Long_Sword_v1.15_FMM.zip
+```
+
+没有 HUD02 时可用[固定版本公开资源与本地模板](docs/L0_PLAYER.md#可复现构建)。完整包、HUD02 两脚本更新和校验清单位于 `dist/l0-player/` 下。所有命令都不会自动安装或启动游戏。实机只在授权的单人环境中测试，先备份并演练恢复。
 
 ## 历史版本
 

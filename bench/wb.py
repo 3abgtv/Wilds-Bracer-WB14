@@ -53,6 +53,36 @@ def create(build, key, slug):
         print(path.relative_to(root))
 
 
+def migrate(build, key, dry_run):
+    """Upgrade the exact alpha.2 schema. Never run the plug-in or rewrite its code."""
+    path = build.SRC_DIR / "native2/weapons" / (key+".json")
+    require(path.is_file() and path.resolve()==path, "Missing or linked observer manifest")
+    old = path.read_bytes()
+    text = old.decode("utf-8-sig")
+    pairs = json.loads(text, object_pairs_hook=list)
+    data = json.loads(text)
+    require(isinstance(data, dict) and len(pairs)==len(data), "Invalid or duplicate manifest fields")
+    source, target = data.get("sdk"), build.L0_SDK_VERSION
+    require(source in ("2.0.0-alpha.2", target), "Only 2.0.0-alpha.2 manifests can be migrated")
+    updated = {**data, "sdk":target}
+    build.observer_module(path, updated)
+    if source==target:
+        print(key, "already uses", target)
+        return
+    # Keep the contributor's formatting, BOM and line endings intact.
+    new, count = re.subn(rb'("sdk"\s*:\s*")2\.0\.0-alpha\.2"', rb'\g<1>'+target.encode()+b'"', old)
+    require(count==1 and json.loads(new)==updated, "Cannot safely replace SDK field")
+    print(key, source, "->", target, "(preview)" if dry_run else "")
+    if dry_run:
+        return
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        pending = Path(tmp)/"manifest.tmp"
+        pending.write_bytes(new)
+        require(path.resolve()==path and path.read_bytes()==old, "Manifest changed during migration")
+        pending.replace(path)
+    print("Review the diff and run python -B bench/wb.py check", key)
+
+
 def check(build, key):
     from existing import literals, runtime, lua51, lua54
     root = build.WB14_ROOT
@@ -100,16 +130,18 @@ def main():
     subs = parser.add_subparsers(dest="op",required=True)
     subs.add_parser("demo")
     subs.add_parser("adapt").add_argument("key",choices=["wp09"])
-    existing = subs.add_parser("existing",help="Regression for wp09/wp10. Use tests/check_l0_alpha.py for 1.15.")
+    existing = subs.add_parser("existing",help="Regression for wp09/wp10. Use tests/check_l0_sdk.py for 1.15.")
     existing.add_argument("key",choices=["l0","wp09","wp10"],nargs="?",default="l0")
     engines = existing.add_mutually_exclusive_group()
     engines.add_argument("--release",type=Path,help="Use verified v1.2.2-test Charge Blade script")
     engines.add_argument("--generated",action="store_true",help="Use trusted local Charge Blade engine")
-    for op in ("new","check"):
+    for op in ("new","check","migrate"):
         cmd = subs.add_parser(op)
         cmd.add_argument("key")
         if op=="new":
             cmd.add_argument("slug")
+        if op=="migrate":
+            cmd.add_argument("--dry-run",action="store_true",help="Validate without writing the manifest")
     args = parser.parse_args()
     build = load_build(Path.cwd())
     if args.op=="adapt":
@@ -124,6 +156,8 @@ def main():
         require(re.fullmatch(r"wp(?:0[0-9]|1[0-3])",args.key), "Expected wp00..wp13")
         if args.op=="new":
             create(build,args.key,args.slug)
+        elif args.op=="migrate":
+            migrate(build,args.key,args.dry_run)
         else:
             check(build,args.key)
 

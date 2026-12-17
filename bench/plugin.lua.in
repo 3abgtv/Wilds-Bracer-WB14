@@ -5,8 +5,19 @@ return function(state,sample)
     state.serial=sample.serial
     state.gauge=sample.gauge
     state.condition=sample.condition
+    -- Optional pose fields are absent if the native activation or references
+    -- cannot be confirmed. Replace stale values even on a missing sample.
+    state.weapon_drawn=sample.weapon_drawn
+    state.action_name=sample.action_name
+    state.motion_bank=sample.motion_bank
+    state.motion_id=sample.motion_id
+    state.motion_frame=sample.motion_frame
+    state.motion_continuous=sample.motion_continuous
     if sample.request then state.last_request=sample.request end
     if sample.boost_pressed then
         state.presses=(state.presses or 0)+1
+    end
+    if sample.driver_pressed then
+        state.driver_presses=(state.driver_presses or 0)+1
     end
 end
