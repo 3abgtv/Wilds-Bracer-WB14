@@ -1,7 +1,7 @@
 key,name,status,owner,issue,scope
 wp00,大剑,open,,,
 wp01,片手剑,open,,,
-wp02,双刀,open,,,
+wp02,双刀,claimed,@3abgtv,1,共享增幅接入与裂空回避验证
 wp03,太刀,active,,,
 wp04,大锤,open,,,
 wp05,狩猎笛,open,,,

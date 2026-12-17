@@ -100,6 +100,16 @@ WEAPON_REGISTRY = {
         "mod_name": "WB14 Insect Glaive Boost (Beta WpEX10)",
         "description": "Wilds Bracer WB14 Wp10 Insect Glaive Ascendance/Boost module. Requires REFramework (LooseFileLoader) + REFramework D2D.",
     },
+    "wp02": {
+        "sdk_min": "1.0.0",
+        "code": "Wp02",
+        "module": "weapons/wp02_dual_blades.lua",
+        "asset_dir": ASSETS_DIR / "wp02",
+        "standalone_zip": "WB14-Wp02-Fluffy.zip",
+        "standalone_script": "reframework/autorun/wb14_wp02_dual_blades.lua",
+        "mod_name": "WB14 Wp02 Dual Blades",
+        "description": "WB14 shared Boost support for Dual Blades",
+    },
 }
 
 

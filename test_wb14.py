@@ -1661,6 +1661,18 @@ end"""
                 "do local mod={wb14=mod};local boost={state={remaining=3},add=function(n)return n end}\n"+reward+"\nlocal a,t=boost.reward(25,99);assert(a==25 and t==0 and boost.state.remaining==3) end",
                 actual, HOSTED_TAIL,
             ])
+        elif key not in ("wp10", "all"):
+            # Native plugins supply their own standalone tests; TESTS targets wp10.
+            candidate = (WB14_ROOT / "tests" / (key + ".lua")).read_text("utf8")
+            chunk = "\n".join([
+                MOCK_HEADER.replace("local wpType=10", f"local wpType={int(key[2:])}"),
+                "local mod=(function()\n" + src + "\nend)()",
+                TESTS.split("-- 1. Bootstrap", 1)[0],
+                "tick(16,.12); assert(mod.active_plugin,'plugin missing'); assert(mod.alive and mod.active_plugin.id=='" + key + "')",
+                "local p=mod.active_plugin; local target=wpType",
+                "do", candidate, "end",
+                "assert(mod.stats.errors==0); mod.shutdown(); assert(not mod.alive)",
+            ])
         else:
             chunk = "\n".join([
                 MOCK_HEADER,
