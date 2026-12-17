@@ -79,7 +79,7 @@ python -B tests/check_player.py --release WB14-AllWeapons-Fluffy.zip
 |---|---|
 | [独立诊断](../tests/check_sdk_diagnostics.py) | Lua 5.1 和 5.4 各 20 组，含默认轮询、进入事件、回退、插件错误隔离和记录对比。 |
 | [玩家 SDK](../tests/check_weapon_sdk.py) | 每种环境 68 组，覆盖两个 Lua 宿主模拟和一次 Lua 5.4 打包盾斧，共 204 组。另有 13 组实际脚本路线计数和 19 组清单拒绝。 |
-| [玩家回归](../tests/check_player.py) | 三种起始武器、切换保护、默认和可选闪避延迟、GUI025000、原有资源及收刀出招。详细范围见[玩家文档](L0_PLAYER.md)。 |
+| [玩家回归](../tests/check_player.py) | 三种起始武器、切换保护、默认和可选闪避延迟、GUI025000、收刀出招、操虫棍护腕音画和盾斧共用回调。观察插件仍无音画写入权限。详细范围见[玩家文档](L0_PLAYER.md)。 |
 | [历史对照](../tests/check_sdk_readiness.py) | 保留原生可用性基准与早期纯 Lua 草案。含固定基线时为 154 次。`tests/sdk_draft` 不进入任何成品，不能用这组结果代替玩家 SDK 检查。 |
 
 这些组数包含同一场景跨 Lua 版本或不同引擎的重跑。尚未验证新的原生能力提供方、双刀战斗动作、同名重入的实机覆盖率和长期性能。

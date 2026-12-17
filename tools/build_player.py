@@ -33,7 +33,8 @@ MODULES = (
     "core/motion_player", "boost/state", "combat/damage", "combat/offset",
     "ui/locales", "ui/catalog115", "player/surface", "player/hud", "ui/menu",
     "native2/gauntlet_animation", "native2/bracer_model", "player/animation",
-    "boost/wp09_fx115", "player/weapon_sdk", "player/wp10_receipts", "player/wp10_draw",
+    "boost/wp09_fx115", "player/hunter_effect", "player/wp10_cues",
+    "player/weapon_sdk", "player/wp10_receipts", "player/wp10_draw",
     NATIVE, "weapons/wp09_charge_blade",
     "weapons/wp10_insect_glaive", "lifecycle",
 )
@@ -100,7 +101,7 @@ def player_model(body):
 
 def player_effects(body):
     """Validate at the final slot/container access, after intervening getters."""
-    return cb.edit(body, [
+    body = cb.edit(body, [
         guarded_lookup(body, "source", "vector", "valid", 22),
         ('if not valid(list) or list:call("get_Count")~=1 then',
          'if not valid(list) or list:call("get_Count")~=1 or not valid(list) then'),
@@ -124,6 +125,72 @@ def player_effects(body):
          '        assert(valid(c,containerType) and id(c)==s.loop.id,"lost loop")\n'
          '        local count=c:call("getEffectNum")\n'
          '        assert(valid(c,containerType) and id(c)==s.loop.id,"lost loop after count")'),
+    ])
+    # Share the audited resource and joint checks, never the live session,
+    # owner token, private container, or fault latch. Keep CB07 byte-identical.
+    allowed = "    local function allowed(cb)\n"
+    mount = body[body.index("        -- Existing or ambiguous model"):body.index("        local tr=checked_object(body)")]
+    body = cb.edit(body, [
+        ("    mod.bracer_fx=fx\n", "    local weapon=glaive and 10 or 9\n"),
+        ("    mod.stats.bracer_fx=st\n", "    st.weapon=weapon\n"),
+        (allowed, allowed + "        if glaive then return cb==mod and mod.glaive_cues.allowed() end\n"),
+        ('        local key=table.concat({h,body,hand,r.serial},"/")',
+         '        local key=table.concat({h,body,hand,r.serial},"/")\n'
+         '        if glaive then key=key.."/"..mod.stats.player.generation end'),
+        ("and not cb.flame.disabled", "and (glaive or not cb.flame.disabled)"),
+        ('call("get_WeaponType")~=9', 'call("get_WeaponType")~=weapon'),
+        (mount, '''        local attachment="forearm"
+        local model=checked_object(a):get_field("_GauntletObject")
+        if model then
+            if not glaive then st.mount="model";return nil,"existing_model" end
+            -- Only the model adapter can authenticate an existing mount.
+            attachment=mod.bracer_model.forearm_key(model)
+            if not attachment then return nil,"model_pending" end
+        elseif checked_object(a):get_field("_GauntletSlinger") then
+            st.mount="slinger";return nil,"existing_mount"
+        end
+        st.mount="forearm"
+'''),
+        ("{id(a),id(tr),id(provider)}", "{id(a),id(tr),id(provider),attachment}"),
+        ('        if not live then stop(reason);return end',
+         '        if reason=="model_pending" and not s.key and now-s.start<.5 then report(reason);return end\n'
+         '        if not live then stop(reason);return end'),
+    ])
+    assert body.startswith("-- Shield-only") and body.rstrip().endswith("\nend")
+    inner = body[body.index("\ndo\n")+4:].rstrip()[:-4]
+    return ("-- Checked forearm effects, with independent ownership per weapon.\n"
+            "do\nlocal function forearm(glaive)\n" + inner + "\n    return fx,st\nend\n"
+            "mod.bracer_fx,mod.stats.bracer_fx=forearm(false)\n"
+            "mod.glaive_fx,mod.stats.glaive_fx=forearm(true)\nend\n")
+
+
+def player_audio(body):
+    # The player dispatches from paid entries. Clip changes may include a
+    # rejected first pose, a preview or an ordinary unpaid follow-up.
+    start = body.index("        pursuit={user=")
+    body = body[:start] + body[body.index("        gauntlet={", start):]
+    start = body.index("            -- Dispatch on the main update,")
+    end = body.index("            -- Track active playing status", start)
+    body = body[:start] + body[end:]
+    start = body.index("        local okC,info=pcall(")
+    end = body.index('        if type(id)~="number"', start)
+    body = body[:start] + source("player/audio_dispatch") + "\n" + body[end:]
+    return cb.edit(body, [
+        ("and mod.active_plugin.external_gauntlet~=true",
+         "and (mod.active_plugin.external_gauntlet~=true or mod.glaive_cues.audio_owner())"),
+        ('return info:call("MemberwiseClone()"):add_ref() end',
+         'if not live(info) then return end\n'
+         '                                local copy=info:call("MemberwiseClone()")\n'
+         '                                if live(copy) and copy~=info then return copy:add_ref() end\n'
+         '                            end'),
+        ('                                cloned:set_field("_OffsetGameObj","")',
+         '                                if not live(cloned) then return end\n'
+         '                                cloned:set_field("_OffsetGameObj","")\n'
+         '                                if not live(cloned) then return end'),
+        ('dispatch_cue(cueKey,cue,now)', 'dispatch_cue(cueKey,cue,now,current)'),
+        ('local ok,res=pcall(dispatch_cue,(opts and opts.channel) or cueName,cue,os.clock())',
+         'local ok,res,retired=pcall(dispatch_cue,(opts and opts.channel) or cueName,cue,os.clock(),opts and opts.current)\n'
+         '        if ok and retired then return false end'),
     ])
 
 
@@ -165,7 +232,8 @@ def host():
             ])
         if name == "core/weapon_host":
             receipt = 'type(e.driver115.owns_receipt)~="function"'
-            body = cb.edit(body, [(receipt, receipt + '\n                    or type(e.driver115.can_queue)~="function"'
+            body = cb.edit(body, [(receipt, receipt + '\n                    or e.wb14_effect_bridge~=mod.arm_events'
+                                  '\n                    or type(e.driver115.can_queue)~="function"'
                                   ' or type(e.driver115.blocks_fallback)~="function"')])
         if name == "player/weapon_sdk":
             body = cb.edit(body, [("-- PLAYER_ROUTE_TABLE", player_registry.lua_routes(adapters))])
@@ -182,8 +250,7 @@ def host():
         if name == "boost/wp09_fx115":
             body = player_effects(body)
         if name == "core/boost_audio":
-            start, end = body.index("        pursuit={user="), body.index("        gauntlet={")
-            body = body[:start] + body[end:]
+            body = player_audio(body)
         if name == "ui/locales":
             body = cb.edit(body, [
                 ("Use Native GUI025000 Boost HUD (Auto-Fallback)", "Show GUI025000 Boost HUD"),
@@ -342,9 +409,10 @@ def charge_blade(data):
          "mod.wb14=_G.WB14_HOST\n"
          'assert(mod.wb14 and mod.wb14.checked_layer and mod.wb14.checked_item and mod.wb14.player_attached '
          'and mod.wb14.input_weapon_is_current and mod.wb14.driver_input and mod.wb14.driver_input.shield '
-         'and mod.wb14.weapon_sdk '
+         'and mod.wb14.arm_events and mod.wb14.arm_events.bind_cb and mod.wb14.weapon_sdk '
          'and mod.wb14.weapon_sdk.version==mod.wb14.VERSION and mod.wb14.VERSION=="'
          + VERSION + '","WB14 L0 player mismatch")\n'
+         "mod.wb14_effect_bridge=mod.wb14.arm_events\n"
          "mod.player_version=mod.wb14.VERSION\nlocal wb14_entry_proof={}\n"),
         ('and host.active_plugin.engine==mod and same(h,mod.cache.hunter)',
          'and host.active_plugin.engine==mod and same(h,mod.cache.hunter) and host.input_weapon_is_current(h)'),
@@ -391,6 +459,12 @@ def charge_blade(data):
     for token in ("boost.policy.pay(", "boost.pay(", "sdk.hook", "bracer_fx.ignite("):
         assert old.count(token) == new.count(token), token
     assert new.count("changeActionRequest") == old.count("changeActionRequest") + 1
+    # Transfer this one native registration to the player host. The original
+    # CB pre/post pair remains intact, including its independent action effects.
+    registration = 'sdk.hook(mod.bind_method("app.cHunterEffect","update(app.HunterCharacter)"),'
+    new = cb.edit(new, [(registration, "mod.wb14_effect_bridge.bind_cb(mod,")])
+    assert new.count("sdk.hook(") + 1 == old.count("sdk.hook(")
+    assert source("player/hunter_effect").count("sdk.hook(") == 1
     assert "WB14_HUD/" not in new
     return new.replace("\n", "\r\n").encode("utf8")
 

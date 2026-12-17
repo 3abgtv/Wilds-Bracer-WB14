@@ -26,6 +26,7 @@ assert MARK
 STUB = MOCK["HOSTED_ENGINE_STUB"].split('package.loaded["wb14.wp09_engine"] = ', 1)[1]
 assert "wp03" not in STUB
 STUB = ('local e=' + STUB + '\ne.wb14=_G.WB14_HOST;e.player_version=e.wb14.VERSION;e.alive=true\n'
+        'e.wb14_effect_bridge=e.wb14.arm_events\n'
         'local function no()return false end\n'
         'e.driver115={key_confirm=no,begin_draw=no,step_draw=no,cancel_draw=no,can_settle=no,'
         'controller_changed=no,offer=no,cancel_receipt=no,owns_receipt=no,can_queue=no,blocks_fallback=no};return e')
@@ -33,7 +34,12 @@ BOOT, SEP, _ = fixture("setup.lua").partition("local function observer()")
 assert SEP
 MODEL, SEP, CASES = fixture("model.lua").partition("-- MODEL CASES")
 assert SEP
-DRAW_BASE, SEP, _ = fixture("driver.lua").partition('if cb_case=="sword" or cb_case=="axe" then')
+# g_twice swaps the complete reflection API for names. The single
+# registration now belongs to the player, so expose the same mock there.
+DRIVER = fixture("driver.lua").replace("sdk.find_type_definition=function(t)return t end",
+                                       "mod.bind_method=cb.bind_method\n        sdk.find_type_definition=function(t)return t end")
+assert DRIVER.count("mod.bind_method=cb.bind_method") == 1
+DRAW_BASE, SEP, _ = DRIVER.partition('if cb_case=="sword" or cb_case=="axe" then')
 assert SEP and "local function confirm_driver()" in DRAW_BASE
 DRAW_MODES = ("stowed draw_hold draw_sample draw_restart draw_repeat draw_nested draw_axe "
               "draw_empty draw_error draw_reject draw_sample_timeout draw_timeout draw_expire draw_skipped "
@@ -95,7 +101,7 @@ def replay(lib, host, engine):
                 case(lib, host, engine, first, mode, DRAW_BASE + read("wp09_draw"))
                 total += 1
         for mode in modes + faults + (["boot"] if first == 9 else []):
-            case(lib, host, engine, first, mode, model if mode in faults else fixture("driver.lua"),
+            case(lib, host, engine, first, mode, model if mode in faults else DRIVER,
                  BOOT if mode == "boot" else None)
             total += 1
     print("PASS", runtime(lib).lua_implementation, total, "CB07 replays", "packaged engine" if engine else "host bridge")
@@ -153,6 +159,36 @@ def player_cases(lib, host, engine):
     print("PASS", runtime(lib).lua_implementation, total, "player cases", "packaged engine" if engine else "host bridge")
 
 
+def cue_fixture():
+    # Use the same poison-on-stale-use objects as the CB07 effects suite,
+    # with real player boot, hunter, sound manager and registered hooks.
+    mock = fixture("effect.lua")
+    checks = mock[mock.index("local plays,"):mock.index("sdk={is_managed_object=")]
+    checks = checks.replace("os.clock=function()return now end", "")
+    checks = checks.replace("    function o:add_ref()", """
+    function o:get_address() check(not self.dead);return self.id end
+    function o:get_type_definition()
+        check(not self.dead);return {get_full_name=function()return self.kind end}
+    end
+    function o:add_ref()""")
+    resource = mock[mock.index("function sdk.create_resource"):mock.index("ValueType={new=")]
+    return MODEL + "\nlocal nextid,scenario=5000,player_case\n" + checks + resource + read("wp10_cues")
+
+
+def cue_cases(lib, host, engine):
+    modes = ("ignite holstered z stowed_z restart ordinary empty reject no_pose switch tent paused "
+             "expiry claim late_claim foreign_user native missing_joint missing_cog bad_joint path slot "
+             "shrink foreign copy loading timeout fx_list fx_slot_set fx_slot_get fx_count "
+             "dead_provider takeover model visible alien changed_arm muted arm_off model_off "
+             "owns_audio owns_effect delayed late_bank hook_fail no_method stale_hook switch_hook "
+             "shield_first glaive_first dead_clone stale_clone replaced_sound reacquire reset revoked toggle").split()
+    test = cue_fixture()
+    for mode in modes:
+        case(lib, host, engine, 10, mode, test, BOOT)
+    print("PASS", runtime(lib).lua_implementation, len(modes), "IG audio and effects",
+          "packaged engine" if engine else "host bridge")
+
+
 def driver_cases(lib, host, engine):
     total = 0
     for mode in ("same late long_sword no_z partial one lmb rmb mouse5 shift remapped pad pad_b other disabled "
@@ -202,6 +238,9 @@ def handoff_cases(lib, host, engine):
             WB14_HOST.weapon_sdk={version=old_version}
             ok,err=pcall(sidecar)
             assert(not ok and tostring(err):find("WB14 L0 player mismatch",1,true))
+            WB14_HOST.driver_input={shield=function()end}
+            ok,err=pcall(sidecar)
+            assert(not ok and tostring(err):find("WB14 L0 player mismatch",1,true))
         """)
         print("PASS", rt.lua_implementation, "packaged engine rejects pre-handoff host")
     modes = ("foreign_claim legacy_claim foreign_mid_release transient_claim repeat_claim read_dies "
@@ -246,6 +285,7 @@ def integration(path, original):
         print("PASS reproducible player and HUD02 update", manifest["packages"])
         replay(lua54, player.host().decode(), engine)
         player_cases(lua54, player.host().decode(), engine)
+        cue_cases(lua54, player.host().decode(), engine)
         driver_cases(lua54, player.host().decode(), engine)
         handoff_cases(lua54, player.host().decode(), engine)
         return manifest
@@ -267,7 +307,8 @@ def invalid_inputs():
 
 
 def mismatched_engines(lib):
-    for owner in ("missing", "stale", "foreign", "incomplete", "before_handoff", "before_receipts", "before_input"):
+    for owner in ("missing", "stale", "foreign", "incomplete", "before_handoff", "before_receipts",
+                  "before_input", "before_effects"):
         injected = """
             local ownedEngine={cfg={},boost={},alive=true,shutdown=function()shutdowns=shutdowns+1 end}
             shutdowns=0
@@ -275,17 +316,19 @@ def mismatched_engines(lib):
             package.preload['wb14.wp09_engine']=function()
                 if player_case=="missing" then error("missing sidecar") end
                 ownedEngine.wb14=ownedEngine.wb14 or _G.WB14_HOST
+                if player_case~="before_effects" then ownedEngine.wb14_effect_bridge=ownedEngine.wb14.arm_events end
                 if player_case=="incomplete" then
                     ownedEngine.player_version=ownedEngine.wb14.VERSION
                     ownedEngine.driver115={key_confirm=function()return true end}
-                elseif player_case=="before_handoff" or player_case=="before_receipts" or player_case=="before_input" then
+                elseif player_case:find("^before_") then
                     ownedEngine.player_version=ownedEngine.wb14.VERSION
                     local function no() return false end
                     ownedEngine.driver115={key_confirm=no,begin_draw=no,step_draw=no,cancel_draw=no,can_settle=no}
                     if player_case~="before_handoff" then ownedEngine.driver115.controller_changed=no end
-                    if player_case=="before_input" then
+                    if player_case=="before_input" or player_case=="before_effects" then
                         local d=ownedEngine.driver115
                         d.offer=no;d.cancel_receipt=no;d.owns_receipt=no
+                        if player_case=="before_effects" then d.can_queue=no;d.blocks_fallback=no end
                     end
                 end
                 return ownedEngine
@@ -296,7 +339,7 @@ def mismatched_engines(lib):
             assert(mod.alive and not mod.active_plugin and not mod.boost.current())
             assert(mod.weapon_host.stats.load_errors==1 and not mod.weapons[9].engine)
             local discarded=player_case=="stale" or player_case=="incomplete" or player_case=="before_handoff"
-                or player_case=="before_receipts" or player_case=="before_input"
+                or player_case=="before_receipts" or player_case=="before_input" or player_case=="before_effects"
             assert(shutdowns==(discarded and 1 or 0))
             assert(ownedEngine.alive==not discarded and _G.WB14_HOST==nil)
             wpType=3;tick(3,.016)
@@ -319,6 +362,7 @@ def release_check(path, manifest, template):
         engine = scripts[cb.CB].decode()
         replay(lua54, scripts[cb.MAIN].decode(), engine)
         player_cases(lua54, scripts[cb.MAIN].decode(), engine)
+        cue_cases(lua54, scripts[cb.MAIN].decode(), engine)
         driver_cases(lua54, scripts[cb.MAIN].decode(), engine)
         handoff_cases(lua54, scripts[cb.MAIN].decode(), engine)
     if template:
@@ -347,6 +391,7 @@ if __name__ == "__main__":
         mismatched_engines(lib)
         replay(lib, player.host().decode(), None)
         player_cases(lib, player.host().decode(), None)
+        cue_cases(lib, player.host().decode(), None)
         driver_cases(lib, player.host().decode(), None)
         handoff_cases(lib, player.host().decode(), None)
     verified = integration(args.hud02, args.ascendance) if args.hud02 else None

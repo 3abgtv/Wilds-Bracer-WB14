@@ -138,6 +138,7 @@ do
         end
     end
     function mod.sync_bracer(now,s)
+        mod.glaive_cues.sync(now,s)
         local ok,err=pcall(update,now,s)
         current=nil
         if not ok then

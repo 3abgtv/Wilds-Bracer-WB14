@@ -8,14 +8,23 @@
         return lease and lease.key==key and not restoring and not blocked
             and p and p.id==id and authorized(lease,p,true)
     end
-    function api.motion_target(id,switched)
+    local function verified_target(id,allow_visible)
         local p,auth=mod.active_plugin,lease
         if not auth or restoring or blocked or owner(p) or p.id~=id or not authorized(auth,p,true) then return end
         if not (mod.alive and mod.cfg.enabled and mod.cfg.gauntlet_model) then return end
-        -- Already visible before L0 arrived: defer to its existing owner.
-        if not (auth.Enabled or auth.DrawSelf or auth.DrawDefault or switched) then return end
+        if not (auth.Enabled or auth.DrawSelf or auth.DrawDefault or allow_visible) then return end
         local b=resolve(false,auth.wp)
         if not b or b.key~=auth.key or not authorized(auth,p,true) then return end
         for _,f in ipairs(flags) do if b.values[f[2]]==false then return end end
         return b.object,b.key
+    end
+    function api.motion_target(id,switched)
+        -- An already visible model never grants implicit animation control.
+        return verified_target(id,switched)
+    end
+    function api.forearm_key(arm)
+        -- Read only. A known stock attachment can be visible before activation.
+        -- Effects go on the hunter, never on the object or the slinger.
+        local target,key=verified_target("wp10",true)
+        if target and same(target,arm) and api.motion_current("wp10",key) then return key end
     end

@@ -80,7 +80,7 @@ def cb_cases(host, engine):
     expected = {"sword": 2, "axe": 2, "g_twice": 3, "g_hold": 1, "g_stowed": 1,
                 "g_sword": 1, "g_axe": 1, "g_shrink": 0, "g_lost": 0, "g_miss": 0,
                 "g_reject": 0, "reject": 0, "switch": 0}
-    source = h.fixture("driver.lua")
+    source = h.DRIVER
     for mode, total in expected.items():
         script = "local function replay()\n" + source + "\nend\nreplay()\n" + """
             mod.weapon_sdk.sync()

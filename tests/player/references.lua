@@ -2,6 +2,19 @@
 -- The older harness has no notion of HUD instance identity.
 local layerCount,layerReads=1,0
 enumVals["app.PlayerKey.PAD.ATTACK_SP_B"]=3
+enumVals["via.effect.script.EPVDataBase.EffectRelationType.FollowParent"]=7
+for kind,names in pairs({
+    ["app.cHunterEffect"]={"update(app.HunterCharacter)"},
+    ["via.Transform"]={"getJointByName(System.String)"},
+    ["via.effect.script.CreatedEffectContainer"]={"killAll()","getEffectNum","get_isFinished","getEPVDataElement"},
+    ["via.effect.script.EPVStandardData.Element"]={"getResourcesCount"},
+    ["via.effect.script.EPVStandard"]={"requestEffect"},
+}) do
+    mockMethods[kind]=mockMethods[kind] or {}
+    for _,name in ipairs(names) do
+        table.insert(mockMethods[kind],makeMethod(kind,name,name=="requestEffect" and 6 or 1))
+    end
+end
 -- A physical Z looked like three buttons on the merged stream only.
 local function set_driver_echo(on)
     mergedState[0]=on;mergedState[1]=on;mergedState[3]=on
