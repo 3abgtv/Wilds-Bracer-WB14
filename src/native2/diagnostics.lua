@@ -13,7 +13,7 @@ do
         local n=live(o) and mod.address(o)
         if mod.valid(n) and n>0 then return n end
     end
-    local function scope(p,row)
+    local function scope(p,row,confirm)
         if not (mod.alive and mod.cfg.enabled and p==mod.active_plugin and p.ready and row and row.weapon==p.id)
             or row.sample_index~=mod.frame.index or mod.boost.in_tent or mod.boost.paused or mod.input.is_ui_open()
             or mod.hotkey.capture or mod.hotkey.release_required then return end
@@ -31,7 +31,8 @@ do
             or not live(h) or h:call("get_IsInAllTent")~=false
             or not live(pm) or pm:get_field("_IsCurrentFramePause")~=false
             or not live(h) or not same(h:call("get_WeaponHandling"),c.handling)
-            or not live(h) or h:call("get_WeaponType")~=p.wp_type then return end
+            or not live(h) or h:call("get_WeaponType")~=p.wp_type
+            or (confirm and not mod.native2.same_source(h,row)) then return end
         local hunter,body,weapon=id(h),id(c.go),id(c.handling)
         if hunter and body and weapon then
             return ("%.0f/%.0f/%.0f/"):format(hunter,body,weapon)
@@ -100,8 +101,21 @@ do
         local stream={}
         local previous,view,disabled
         local epoch=0
+        -- The live interval never survives a session change. Keep the last
+        -- non-empty trace in the existing status file so it can be reviewed
+        -- after logout. Exclude callback state, ledger, requests and identities.
+        local function finish()
+            if not view or view.edge_count==0 then return end
+            local last=view.events[#view.events]
+            if last.result=="pending" then last.result="gap" end
+            mod.stats.last_diagnostic={closed=true,weapon=p.id,epoch=view.epoch,frame_index=view.frame_index,
+                ability_state=view.ability_state,entry_mode=view.entry_mode,edge_count=view.edge_count,
+                motion_continuous=view.motion_continuous,continuous=view.continuous,events=view.events,
+                capabilities=view.capabilities,field_read=view.field_read}
+        end
         function stream.clear()
             if view then mod.status_dirty=true end
+            finish()
             if mod.native2.read_entries then mod.native2.read_entries(nil,false) end
             previous=nil;view=nil;views[p.id]=nil
         end
@@ -109,19 +123,20 @@ do
             stream.clear()
             disabled=nil
         end
-        function stream.open(row)
+        function stream.open(row,confirm)
             if not disabled then
-                local ok,key=pcall(scope,p,row)
+                local ok,key=pcall(scope,p,row,confirm)
                 if ok and key then return key end
             end
             stream.clear()
         end
         function stream.deliver(key,row,sample,ctrl,motion,layer)
-            if not key or stream.open(row)~=key then stream.clear();return end
+            if not key or stream.open(row,true)~=key then stream.clear();return false end
             local index,now=sample.frame_index,sample.time
             local continuous=previous and previous.key==key and previous.index+1==index
                 and now>=previous.time and now-previous.time<=.25 or false
             if not continuous then
+                finish()
                 epoch=epoch+1
                 view={epoch=epoch,data={},events={},edge_count=0,entry_mode=mod.native2.entry_mode or "poll"}
                 views[p.id]=view
@@ -139,6 +154,7 @@ do
             local dirty=trace(view,sample,previous and previous.pose,position)
             previous={key=key,index=index,time=now,ctrl=ctrl,motion=motion,layer=layer,pose=position}
             view.frame_index=index;view.ability_state=row.state
+            view.capabilities=row.capabilities;view.field_read=row.field_read
             view.continuous=continuous;view.motion_continuous=sample.motion_continuous
             local ok,changed=pcall(callback,view.data,sample)
             if not ok then
@@ -146,6 +162,7 @@ do
                 stream.clear()
                 mod.fail("diagnostics."..p.id,changed)
             elseif dirty or changed==true then mod.status_dirty=true end
+            return true
         end
         return stream
     end

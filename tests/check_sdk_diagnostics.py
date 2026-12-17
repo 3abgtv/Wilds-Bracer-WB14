@@ -14,7 +14,7 @@ import check_player as harness
 from bench import sdk_status
 from bench.existing import runtime, lua51, lua54
 
-POLL = "provider inputs delays reentry references intervals history field_error nil_field unknown_schema".split()
+POLL = "provider inputs delays reentry references intervals history archive field_error nil_field unknown_schema".split()
 HOOK = "delays reentry intervals references".split()
 REJECT = "wrong_type no_hook null_hook".split()
 
@@ -29,10 +29,36 @@ def snapshot(obj, depth=0):
     return fields
 
 
-def capture(label, stats):
+def archive(missing, present):
+    assert "diagnostic" not in sdk_status.summarize(present)
+    a = sdk_status.summarize(missing, last=True)
+    b = sdk_status.summarize(present, last=True)
+    assert a["interval"] == b["interval"] == "closed"
+    assert "gauge" not in b and "request" not in b and "serial" not in b
+    pair = sdk_status.compare(a, b)
+    assert pair["changes"]["field_count"] == [26, 27]
+    assert pair["changes"]["ability"] == ["unavailable", "observed"]
+    assert pair["changes"]["field"] == ["missing", "present"]
+    with tempfile.TemporaryDirectory() as tmp:
+        files = [Path(tmp)/name for name in ("a.json", "b.json")]
+        for path, data in zip(files, (missing, present)):
+            path.write_text(json.dumps(data), encoding="utf8")
+        cmd = [sys.executable, "-B", str(ROOT/"bench/sdk_status.py"), str(files[0]), "--last", "--compare", str(files[1])]
+        assert json.loads(subprocess.check_output(cmd)) == pair
+        invalid = deepcopy(present)
+        invalid["last_diagnostic"]["weapon"] = "wp05"
+        files[1].write_text(json.dumps(invalid), encoding="utf8")
+        bad = subprocess.run(cmd, capture_output=True)
+        assert bad.returncode == 2 and b"same weapon" in bad.stderr
+
+
+def capture(label, stats, saved):
     data = {k: snapshot(stats[k]) for k in ("version", "ready", "player", "native2", "boost", "diagnostics")}
-    saved = data["diagnostics"]["wp02"]
-    saved["data"]["address"] = 987654321
+    if label.startswith("archive_"):
+        data["last_diagnostic"] = snapshot(stats["last_diagnostic"])
+        saved[label] = data
+        return
+    data["diagnostics"]["wp02"]["data"]["address"] = 987654321
     out = sdk_status.summarize(data, include_events=True)
     assert "987654321" not in json.dumps(out)
     diag = out["diagnostic"]
@@ -92,9 +118,13 @@ def run(lib, source, case, mode):
         source = source.replace(body, body.replace(hook, hook + probe))
     rt = runtime(lib)
     env = rt.globals()
-    env.scenario, env.expected_mode, env.capture = case, mode, capture
+    saved = {}
+    env.scenario, env.expected_mode = case, mode
+    env.capture = lambda label, stats: capture(label, stats, saved)
     env.load_observer = rt.execute("return function()\n" + source + "\nend", name="@observer.lua")
     rt.execute(header+"\n"+script, name="@diagnostics/"+case+"-"+mode+".lua")
+    if case == "archive":
+        archive(saved["archive_missing"], saved["archive_present"])
 
 
 def main():

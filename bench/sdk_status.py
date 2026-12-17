@@ -83,18 +83,26 @@ def diagnostics(data, name, row, phase, include_events):
     if data["version"] != FORMAT:
         return None
     view = table(table(data.get("diagnostics")).get(name))
-    frame, mode = view.get("frame_index"), view.get("entry_mode")
-    if (not integer(frame) or frame < 1 or not integer(row.get("sample_index")) or frame != row["sample_index"]
-            or view.get("ability_state") != row.get("state") or mode not in ("hook", "poll", "unavailable")
-            or not integer(view.get("epoch")) or not view["epoch"] or not integer(view.get("edge_count"))
-            or type(view.get("motion_continuous")) is not bool or type(view.get("continuous")) is not bool
-            or (view["motion_continuous"] and not view["continuous"])):
+    frame = view.get("frame_index")
+    if (not integer(row.get("sample_index")) or frame != row["sample_index"]
+            or view.get("ability_state") != row.get("state")):
         return None
     if row["state"] == "observed":
         if (phase not in TRANSITIONS or phase != row.get("transition") or not integer(row.get("frame_index"))
-                or row["frame_index"] != frame or not number(row.get("gauge"))):
+                or row["frame_index"] != frame or not number(row.get("gauge")) or not integer(row.get("condition"))
+                or row["condition"] > 1 or (row["condition"] == 0) != (phase in ("idle", "ended"))):
             return None
     elif row["state"] not in ("unavailable", "no_status") or row["state"] != phase:
+        return None
+    return trace_summary(view, row, name, include_events)
+
+
+def trace_summary(view, row, name, include_events):
+    frame, mode = view.get("frame_index"), view.get("entry_mode")
+    if (not integer(frame) or frame < 1 or mode not in ("hook", "poll", "unavailable")
+            or not integer(view.get("epoch")) or not view["epoch"] or not integer(view.get("edge_count"))
+            or type(view.get("motion_continuous")) is not bool or type(view.get("continuous")) is not bool
+            or (view["motion_continuous"] and not view["continuous"])):
         return None
     summary = {k: view[k] for k in ("frame_index", "epoch", "entry_mode", "edge_count",
                                     "continuous", "motion_continuous")}
@@ -117,7 +125,8 @@ def diagnostics(data, name, row, phase, include_events):
     rows = []
     for raw in events:
         e = event(raw, frame, mode)
-        if e is None or (rows and e["frame"] <= rows[-1]["frame"]):
+        if (e is None or (rows and e["frame"] <= rows[-1]["frame"])
+                or (view.get("closed") is True and e["result"] == "pending")):
             return None
         rows.append(e)
     summary["retained"] = len(rows)
@@ -135,7 +144,7 @@ def diagnostics(data, name, row, phase, include_events):
     return summary
 
 
-def summarize(data, *, include_events=False):
+def summarize(data, *, include_events=False, last=False):
     """Only co-report a request if *this* sample and the history agree."""
     if not isinstance(data, dict) or data.get("version") not in SUPPORTED:
         raise ValueError("Expected an L0 observer status from " + FORMAT)
@@ -143,6 +152,17 @@ def summarize(data, *, include_events=False):
             or not integer(data["native2"].get("samples")) or not integer(data["boost"].get("requests"))
             or not integer(data["boost"].get("submitted"))):
         raise ValueError("Expected the observer status, not a player or configuration file")
+    if last:
+        view = table(data.get("last_diagnostic"))
+        name, ability = view.get("weapon"), view.get("ability_state")
+        if (data["version"] != FORMAT or view.get("closed") is not True or not isinstance(name, str)
+                or not re.fullmatch(r"wp(?:0[0-9]|1[0-3])", name) or name in ("wp03", "wp09", "wp10")
+                or ability not in ("observed", "unavailable", "no_status")):
+            raise ValueError("No closed diagnostic interval")
+        diag = trace_summary(view, view, name, include_events)
+        if not diag or not diag["retained"]:
+            raise ValueError("Invalid closed diagnostic interval")
+        return {"weapon": name, "ability": ability, "interval": "closed", "diagnostic": diag}
     row = table(data["native2"].get("latest"))
     boost = data["boost"]
     active = data["player"].get("active_wp")
@@ -194,17 +214,37 @@ def summarize(data, *, include_events=False):
     return out
 
 
+def compare(first, second):
+    a, b = first.get("diagnostic"), second.get("diagnostic")
+    if not a or not b or first.get("weapon") != second.get("weapon"):
+        raise ValueError("Comparison requires two diagnostic traces for the same weapon")
+    keys = ("field", "field_count", "field_read", "types", "entry_mode")
+    changes = {k: [a.get(k), b.get(k)] for k in keys if a.get(k) != b.get(k)}
+    if first["ability"] != second["ability"]:
+        changes["ability"] = [first["ability"], second["ability"]]
+    return {"first": first, "second": second, "changes": changes}
+
+
+def read_snapshot(path):
+    with path.open("rb") as source:
+        raw = source.read(4 * 1024 * 1024 + 1)
+    if len(raw) > 4 * 1024 * 1024:
+        raise ValueError("Status is larger than 4 MiB")
+    return json.loads(raw)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path, help="Copy of wb14_l0_native2_status.json")
     parser.add_argument("--events", action="store_true", help="Include validated input and pose records from this interval")
+    parser.add_argument("--last", action="store_true", help="Select the last closed interval, including after shutdown")
+    parser.add_argument("--compare", type=Path, help="Compare another saved trace for the same weapon")
     args = parser.parse_args()
     try:
-        with args.snapshot.open("rb") as source:
-            raw = source.read(4 * 1024 * 1024 + 1)
-        if len(raw) > 4 * 1024 * 1024:
-            raise ValueError("Status is larger than 4 MiB")
-        summary = summarize(json.loads(raw), include_events=args.events)
+        summary = summarize(read_snapshot(args.snapshot), include_events=args.events, last=args.last)
+        if args.compare:
+            other = summarize(read_snapshot(args.compare), include_events=args.events, last=args.last)
+            summary = compare(summary, other)
     except (OSError, ValueError, RecursionError) as exc:
         parser.error(str(exc))
     print(json.dumps(summary, ensure_ascii=False, indent=2, allow_nan=False))

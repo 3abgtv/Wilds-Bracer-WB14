@@ -97,6 +97,18 @@ do
         end
         return info
     end
+    -- Keep the untracked diagnostic interval tied to the same current status.
+    -- Address lookups here never assign a new public session ID.
+    function native.same_source(h,row)
+        if not readable(h) then return false end
+        local s=h:call("get_HunterStatus")
+        if not s then return row.state=="no_status" and not row.status end
+        if not readable(s) or not row.status or ids[mod.address(s)]~=row.status then return false end
+        local a,access=field(s,"_AscendanceBoostAbility")
+        if access~=row.field_read then return false end
+        if not a then return row.state=="unavailable" and not row.ability end
+        return row.ability~=nil and ids[mod.address(a)]==row.ability
+    end
     local function read(h,wp,cached)
         if not readable(h) then return {state="unbound"} end
         local s=h:call("get_HunterStatus")

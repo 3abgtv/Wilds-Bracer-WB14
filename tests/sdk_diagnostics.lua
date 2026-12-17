@@ -74,6 +74,9 @@ function layerObj:call(k,...)
         if fault=="controller" then ctrlObj.addr=ctrlObj.addr+1 end
         if fault=="replace_layer" then layerObj.addr=layerObj.addr+1 end
         if fault=="replace_action" then currActObj.addr=currActObj.addr+1 end
+        if fault=="change_id" then curActionIdx=curActionIdx+1 end
+        if fault=="change_status" then status._AscendanceBoostAbility=ability end
+        if fault=="lose_status" then status._AscendanceBoostAbility=nil end
     end
     return layer(self,k,...)
 end
@@ -128,6 +131,20 @@ if scenario=="unknown_schema" then
 elseif scenario=="field_error" or scenario=="nil_field" then
     assert(row.field_read==(scenario=="field_error" and "unreadable" or "nil"))
     assert(row.capabilities.field==(scenario=="field_error" and "missing" or "present"))
+elseif scenario=="archive" then
+    press(mergedState,7)
+    paused=true;step();clean()
+    local stored=assert(mod.stats.last_diagnostic)
+    assert(stored.closed and not stored.data and stored.events[1].result=="gap")
+    assert(not stored.serial and not stored.ability and not stored.hunter)
+    paused=false;step(2);assert(view().edge_count==0)
+    capture("archive_missing",mod.stats)
+    status._AscendanceBoostAbility=ability;step(2)
+    assert(mod.stats.last_diagnostic==stored and view().ability_state=="observed")
+    press(mergedState,7);mod.shutdown();clean()
+    assert(mod.stats.last_diagnostic~=stored)
+    capture("archive_present",savedFiles[mod.STATUS_FILE])
+    return
 elseif scenario=="provider" or scenario=="isolation" then
     assert(row.capabilities.field_count==26 and row.capabilities.field=="missing")
     for _,value in pairs(row.capabilities.types) do assert(value=="missing") end
@@ -211,7 +228,7 @@ elseif scenario=="references" then
         count=1;step(2)
     end
     for _,kind in ipairs({"empty","wrong_owner","swap_component","before_layer","after_bank",
-                          "shrink","controller","replace_layer","replace_action"}) do
+                          "shrink","controller","replace_layer","replace_action","change_id"}) do
         fault=kind
         mergedState[7]=true;step()
         assert(edge().result=="incomplete" and not edge().pressed and stale==0,kind)
@@ -226,6 +243,13 @@ elseif scenario=="references" then
     sdk.is_managed_object=nil;step()
     clean();assert(reads==old)
     sdk.is_managed_object=managed;step(2)
+    fault="change_status";step();clean()
+    fault=nil;step(2);ability._BoostCondition=1;step()
+    assert(p.observation.serial)
+    fault="lose_status";step();clean()
+    assert(not mod.boost.current() and not mod.stats.native2.latest)
+    fault=nil;step(2)
+    assert(view().edge_count==0)
     fault="detach";step();clean();assert(stale==0)
 elseif scenario=="intervals" then
     for _,kind in ipairs({"pause","tent","disabled","settings","swap","control","master","capture"}) do

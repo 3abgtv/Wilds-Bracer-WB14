@@ -111,7 +111,7 @@ return function(mod)
         local c=mod.cache
         c.pm=pm
 
-        if not hunter or wpType==nil then
+        if not hunter or wpType==nil or (mod.observe_only and not handling) then
             mod.boost.leave(mod.active_plugin,false)
             if mod.active_plugin then mod.teardown_active("no_hunter") end
             mod.cache={}

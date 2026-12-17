@@ -23,7 +23,8 @@ do
         if not drawn then sample.weapon_drawn=false;return end
         local controller,component=identity(c.action_ctrl),identity(c.motion)
         if not controller or not component or identity(c.hunter:call("get_BaseActionController"))~=controller then return end
-        if diagnostic and not m.native2.motion_attached() then return end
+        local check_owner=diagnostic or type(c.motion)=="userdata"
+        if check_owner and not m.native2.motion_attached() then return end
         local act,cat,idx,name=m.current_action(c.hunter)
         if type(name)~="string" or name=="" or not index(cat) or not index(idx) then return end
         -- Do not combine a new action with the sequence seen during input sampling.
@@ -41,13 +42,15 @@ do
         if not index(motion) or not live(layer) then return end
         local frame=layer:call("get_Frame")
         if not m.valid(frame) or frame<0 or identity(layer)~=layer_id then return end
-        if diagnostic and not m.native2.motion_attached() then return end
+        if check_owner and not m.native2.motion_attached() then return end
         if not live(c.hunter) or not live(c.handling) or not m.input_weapon_is_current(c.hunter)
             or not live(c.hunter) or identity(c.hunter:call("get_BaseActionController"))~=controller
-            or identity(c.motion)~=component or identity(c.action_ctrl)~=controller
-            or identity(c.action_ctrl:call("get_CurrentAction"))~=addr then return end
+            or identity(c.motion)~=component or identity(c.action_ctrl)~=controller then return end
+        local fresh,current_cat,current_idx,current_name=m.current_action(c.hunter)
+        if identity(fresh)~=addr or cat~=current_cat or idx~=current_idx or name~=current_name then return end
         if identity(c.motion)~=component or c.motion:call("getLayerCount")~=count
-            or identity(c.motion)~=component or identity(c.motion:call("getLayer",0))~=layer_id then return end
+            or identity(c.motion)~=component or identity(c.motion:call("getLayer",0))~=layer_id
+            or not live(c.hunter) or c.hunter:call("get_IsWeaponOn")~=true then return end
         sample.weapon_drawn=true
         sample.action_name,sample.action_category,sample.action_index=name,cat,idx
         sample.motion_bank,sample.motion_id,sample.motion_frame=bank,motion,frame
@@ -99,7 +102,12 @@ do
                 ok,ctrl,motion,layer=pcall(read_pose,m,pose,key~=nil)
                 if not ok then pose,ctrl,motion,layer=nil,nil,nil,nil end
             end
-            if key then stream.deliver(key,row,input_copy(m,id,now,pose),ctrl,motion,layer) end
+            if key and not stream.deliver(key,row,input_copy(m,id,now,pose),ctrl,motion,layer) then
+                -- The actor or status changed while reading the layer. Neither
+                -- callback can safely consume this frame.
+                clear();m.boost.invalidate("stale");m.native2.clear()
+                return
+            end
             if not tracked then return end
             if not p.observation or not row.continuous then
                 p.observation={}
