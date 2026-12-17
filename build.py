@@ -304,7 +304,8 @@ def check_observer_source(source: str, name: str) -> None:
     # Mask comments and ordinary string literals, keeping line numbers for diagnostics.
     ignored = r"""--\[(=*)\[.*?\]\1\]|--[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"""
     code = re.sub(ignored, lambda m: "\n" * m[0].count("\n") + " ", source, flags=re.S)
-    forbidden = (r"\b(?:mod|sdk|reframework|re|d2d|imgui|draw|_G|require|loadfile|dofile|"
+    forbidden = (r"\b(?:mod|sdk|reframework|re|d2d|imgui|draw|_G|_ENV|require|load|loadstring|loadfile|dofile|"
+                 r"debug|io|os|fs|json|package|thread|getfenv|setfenv|ffi|weapon_sdk|"
                  r"register_weapon|motion_player|gauntlet_model|native_hud|set_field|set_native_field|"
                  r"changeActionRequest|changeMotion|instantiate|wp03_engine)\b"
                  r"|\b(?:boost|input|hud|perf)\s*[.:\[]")
@@ -331,7 +332,7 @@ def observer_source(path: Path, module: str) -> Path:
     file = path.parent / module
     if not file.is_file() or file.resolve() != file:
         raise ValueError(f"Missing or linked observer: {module}")
-    check_observer_source(file.read_text("utf8"), module)
+    check_observer_source(file.read_text("utf-8-sig"), module)
     return file
 
 
@@ -371,9 +372,10 @@ def l0_observers() -> dict[str, dict]:
         key = path.stem
         data = read_observer_manifest(path)
         file = observer_module(path, data)
-        modules.add(file)
-        if "diagnostics" in data:
-            modules.add(directory / data["diagnostics"])
+        for source in ([file, directory / data["diagnostics"]] if "diagnostics" in data else [file]):
+            if any(source.samefile(known) for known in modules):
+                raise ValueError(f"Duplicate observer source: {source.name}")
+            modules.add(source)
         found[key] = data
     if set(directory.rglob("*.lua")) != modules:
         raise ValueError("Unregistered Lua source in src/native2/weapons")
@@ -403,10 +405,10 @@ def build_l0(out: Path, *, trace_entry: bool = False) -> Path:
     for key, meta in l0_observers().items():
         own = "true" if meta["bracer_animation"] else "false"
         parts.extend((f"-- OBSERVER {key}", "do", "local observe=(function(mod)",
-                      (SRC_DIR / "native2/weapons" / meta["module"]).read_text("utf8"), "end)()"))
+                      (SRC_DIR / "native2/weapons" / meta["module"]).read_text("utf-8-sig"), "end)()"))
         if "diagnostics" in meta:
             parts.extend((f"-- DIAGNOSTICS {key}", "local diagnose=(function(mod)",
-                          (SRC_DIR / "native2/weapons" / meta["diagnostics"]).read_text("utf8"),
+                          (SRC_DIR / "native2/weapons" / meta["diagnostics"]).read_text("utf-8-sig"),
                           "end)()", f"assert(type(diagnose)=='function','invalid diagnostics: {key}')"))
         callback = "diagnose" if "diagnostics" in meta else "nil"
         parts.append(f"mod.native2.register_observer('{key}','{meta['sdk']}',{own},observe,{callback})\nend")

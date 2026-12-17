@@ -40,6 +40,7 @@ jobs:
       - name: Test the L0 player host, gauntlet safety and Charge Blade engine
         run: |
           python -B tests/check_sdk_readiness.py --release "$RUNNER_TEMP/base.zip"
+          python -B tests/check_weapon_sdk.py --release "$RUNNER_TEMP/base.zip"
           python -B tests/check_player.py --release "$RUNNER_TEMP/base.zip"
       - name: Test Charge Blade and Insect Glaive compatibility only
         run: |

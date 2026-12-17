@@ -129,7 +129,8 @@ return function(mod)
         if carrierShort and not entry then return false end
         local player=mod.bracer_profiles~=nil
         local serial=mod.boost.state.serial
-        local ok=mod.motion_player.play({
+        local play=mod.play_glaive or mod.motion_player.play
+        local ok=play({
             confirm_pose=player and (stageName=="gesture" or stageName=="spiral"),
             can_enter=function()
                 if not p.ready or mod.active_plugin~=p then return false end
@@ -157,8 +158,8 @@ return function(mod)
             root_rate=opts.root_rate or {1.0,1.0,1.0},
             ex_window=(stageName=="spiral" or stageName=="kinsect_slash") and ("wp10_"..stageName) or nil,
             lock_weapon_constraint=opts.lock_weapon_constraint==true,
-            on_entered=function()
-                if opts.enter and opts.enter()==false then return false end
+            on_entered=function(_,permit)
+                if opts.enter and opts.enter(permit)==false then return false end
                 p.state.stage=stageName
                 p.state.mot_id=motId
                 p.state.end_frame=endFrame or 120.0
@@ -168,7 +169,7 @@ return function(mod)
                 p.state.stage=nil
                 p.state.mot_id=nil
             end,
-        })
+        },opts)
         if not mod.motion_player.active then
             p.state.stage=nil;p.state.mot_id=nil;p.state.carrier_action=nil
         end
@@ -319,8 +320,8 @@ return function(mod)
         local mot=drawn and 0 or 4 -- wpEX10_00_000 (drawn) / 004 (stowed)
         return play_ex(mot,drawn and 110 or 130,"gesture",drawn and not seamless and "cIdle" or nil,{
             lock_weapon_constraint=not drawn,
-            enter=function()
-                if not mod.boost.activate("gesture",false) then return false end
+            enter=function(permit)
+                if not mod.boost.activate("gesture",false,permit) then return false end
                 p.stats.gestures=p.stats.gestures+1
             end})
     end
@@ -331,8 +332,8 @@ return function(mod)
         ensure_actions()
         local carrier=p.action_map["cHoldAttackSuper"] and "cHoldAttackSuper" or (p.action_map["cBatonSpinSlashSuper"] and "cBatonSpinSlashSuper" or "cIdle")
         return play_ex(8,274,"spiral",carrier,{reenter=carrier~="cIdle",already_active=active,manual=manual,
-            enter=function()
-                if (manual or not mod.boost.is_active()) and not mod.boost.activate("boost_driver",false) then return false end
+            enter=function(permit)
+                if (manual or not mod.boost.is_active()) and not mod.boost.activate("boost_driver",false,permit) then return false end
                 p.stats.spirals=p.stats.spirals+1
             end})
     end
@@ -574,6 +575,7 @@ return function(mod)
     end
 
     p.catalog=Wp10Catalog
+    p.owns_receipt=mod.glaive_owns_receipt
     mod.register_weapon(p)
 end
 end)()

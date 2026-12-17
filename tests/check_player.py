@@ -25,9 +25,10 @@ TICK, MARK, _ = MOCK["TESTS"].partition("-- 1. Bootstrap")
 assert MARK
 STUB = MOCK["HOSTED_ENGINE_STUB"].split('package.loaded["wb14.wp09_engine"] = ', 1)[1]
 assert "wp03" not in STUB
-STUB = ('local e=' + STUB + '\ne.wb14=_G.WB14_HOST;e.player_version=e.wb14.VERSION\n'
+STUB = ('local e=' + STUB + '\ne.wb14=_G.WB14_HOST;e.player_version=e.wb14.VERSION;e.alive=true\n'
         'local function no()return false end\n'
-        'e.driver115={key_confirm=no,begin_draw=no,step_draw=no,cancel_draw=no,can_settle=no,controller_changed=no};return e')
+        'e.driver115={key_confirm=no,begin_draw=no,step_draw=no,cancel_draw=no,can_settle=no,'
+        'controller_changed=no,offer=no,cancel_receipt=no,owns_receipt=no};return e')
 BOOT, SEP, _ = fixture("setup.lua").partition("local function observer()")
 assert SEP
 MODEL, SEP, CASES = fixture("model.lua").partition("-- MODEL CASES")
@@ -228,7 +229,7 @@ def invalid_inputs():
 
 
 def mismatched_engines(lib):
-    for owner in ("missing", "stale", "foreign", "incomplete", "before_handoff"):
+    for owner in ("missing", "stale", "foreign", "incomplete", "before_handoff", "before_receipts"):
         injected = """
             local ownedEngine={cfg={},boost={},alive=true,shutdown=function()shutdowns=shutdowns+1 end}
             shutdowns=0
@@ -239,10 +240,11 @@ def mismatched_engines(lib):
                 if player_case=="incomplete" then
                     ownedEngine.player_version=ownedEngine.wb14.VERSION
                     ownedEngine.driver115={key_confirm=function()return true end}
-                elseif player_case=="before_handoff" then
+                elseif player_case=="before_handoff" or player_case=="before_receipts" then
                     ownedEngine.player_version=ownedEngine.wb14.VERSION
                     local function no() return false end
                     ownedEngine.driver115={key_confirm=no,begin_draw=no,step_draw=no,cancel_draw=no,can_settle=no}
+                    if player_case=="before_receipts" then ownedEngine.driver115.controller_changed=no end
                 end
                 return ownedEngine
             end
@@ -252,13 +254,14 @@ def mismatched_engines(lib):
             assert(mod.alive and not mod.active_plugin and not mod.boost.current())
             assert(mod.weapon_host.stats.load_errors==1 and not mod.weapons[9].engine)
             local discarded=player_case=="stale" or player_case=="incomplete" or player_case=="before_handoff"
+                or player_case=="before_receipts"
             assert(shutdowns==(discarded and 1 or 0))
             assert(ownedEngine.alive==not discarded and _G.WB14_HOST==nil)
             wpType=3;tick(3,.016)
             assert(mod.active_plugin.id=="wp03" and mod.active_plugin.external_hud)
             wpType=10;tick(3,.016);assert(mod.active_plugin.id=="wp10")
         """, "", injected)
-    print("PASS", runtime(lib).lua_implementation, "missing, stale, foreign, incomplete and pre-handoff sidecars")
+    print("PASS", runtime(lib).lua_implementation, "missing, stale, foreign, incomplete, pre-handoff and pre-receipt sidecars")
 
 
 def release_check(path, manifest, template):

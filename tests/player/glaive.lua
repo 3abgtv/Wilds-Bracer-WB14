@@ -78,3 +78,6 @@ else
     if mode=="empty" then assert(s.reserve>=100 and s.reserve<110) end
 end
 assert(mod.stats.errors==0,mod.stats.error)
+local st=mod.stats.weapon_sdk
+assert(st.paid==s.serial and not st.pending)
+if st.paid>0 then assert(st.last.kind=="driver" and st.last.route=="spiral") end

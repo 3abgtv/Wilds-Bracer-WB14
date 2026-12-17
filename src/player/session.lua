@@ -104,6 +104,7 @@ do
     end
     local function invalidate_commands(prev)
         stats.generation=stats.generation+1
+        mod.weapon_sdk.invalidate()
         mod.command_result.invalidate()
         cleanup("damage.release",mod.damage.release)
         cleanup("input.clear",mod.input.clear)

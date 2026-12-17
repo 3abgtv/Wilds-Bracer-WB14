@@ -159,6 +159,10 @@ assert(scenario=="stowed" or scenario=="draw_hold" or scenario=="draw_sample"
     or scenario=="draw_axe" or scenario=="settle_epoch" or scenario=="settle_area",scenario)
 assert(stat.submitted==1 and stat.route==route and not d.drawing and calls==1)
 local ticket=assert(control.pending)
+local sdkstat=mod.stats.weapon_sdk
+assert(sdkstat.offered==1 and sdkstat.paid==0 and sdkstat.pending==ticket.wb14_receipt.id)
+assert(not o.pay(ticket,route) and not o.pay(ticket,route,true))
+assert(sdkstat.confirmed==0 and sdkstat.paid==0)
 assert(ticket.driver_restart and ticket.boost_serial==initial and ticket.driver_generation==mod.stats.player.generation)
 unchanged()
 press(held);unchanged();assert(calls==1)
@@ -167,6 +171,7 @@ if scenario=="settle_epoch" or scenario=="settle_area" then
     assert(not o.pay(ticket,route));unchanged();return
 end
 confirm_driver()
+assert(not sdkstat.pending and sdkstat.paid==1 and sdkstat.confirmed==1 and sdkstat.last.route==route)
 assert(ledger.serial==initial+1 and ledger.remaining==25 and ledger.reserve==reserve-100 and not o.neutral)
 assert(o.pay(ticket,route) and ledger.reserve==reserve-100)
 press(held);release()

@@ -35,6 +35,8 @@ def verify(*args, expected=None):
 
 def check_observer():
     directory = work/"src/native2/weapons"
+    run("inspect","wp02")
+    run("inspect","wp14",rejected="Expected wp00")
     used = {p.stem for p in directory.glob("*.json")} | {"wp03","wp09","wp10"}
     key = next((f"wp{i:02}" for i in range(14) if f"wp{i:02}" not in used),None)
     if key is None:
@@ -139,6 +141,7 @@ def check_observer():
 
     valid = module.read_text("utf8")
     for wrong in ("m.boost.activate('manual')","m.boost.current()","m.input.consume('boost')",
+                  "weapon_sdk.offer()","os.execute('test')","json.dump_file('data',{})","_ENV.x()",
                   "d2d.image()","sdk.hook()","m.boost.state.reserve=300"):
         module.write_text("if false then "+wrong+" end\n"+valid,"utf8")
         run("check",key,rejected="unsupported observer API")
@@ -174,7 +177,7 @@ def check_observer():
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
     for name in ("build.py","test_wb14.py","tools/port_ref_weapons.py","tools/test_p0.py",
-                 "tools/build_motbank.py","tools/wp03_ascendance_115.lua","tests/check_l0_sdk.py",
+                 "tools/build_motbank.py","tools/player_registry.py","tools/wp03_ascendance_115.lua","tests/check_l0_sdk.py",
                  "tests/l0_observer.lua","tests/l0_boost.lua","tests/native2.lua","bench/existing.py"):
         (work/name).parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(root/name,work/name)

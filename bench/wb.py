@@ -4,6 +4,7 @@ import importlib.util
 import json
 import re
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 from zipfile import ZipFile
@@ -158,6 +159,32 @@ def check(build, key):
         print("PASS", key, rt.lua_implementation, "packaged observer SDK", build.L0_SDK_VERSION)
 
 
+def inspect_slots(build, key=None):
+    """Describe compile-time capabilities without running a contributed Lua file."""
+    import csv
+    sys.path.insert(0, str(build.WB14_ROOT))
+    from tools import player_registry
+    adapters = player_registry.load(build.L0_SDK_VERSION,build.WB14_ROOT)
+    observers = build.l0_observers()
+    with (build.WB14_ROOT/"docs/registry/weapons.csv").open(encoding="utf-8-sig",newline="") as file:
+        slots = list(csv.DictReader(file))
+    inventory = {}
+    for row in slots:
+        wp = row["key"]
+        if key and key != wp:
+            continue
+        plugin = observers.get(wp,{})
+        role = "external_1.15" if wp=="wp03" else "trusted" if wp in adapters else "none"
+        inventory[wp] = {
+            "name": row["name"], "status": row["status"], "owner": row["owner"] or None,
+            "observer": plugin.get("module","builtin" if wp in build.LEGACY_KEYS else None),
+            "diagnostics": plugin.get("diagnostics"), "observer_writes": False,
+            "player": role, "routes": adapters.get(wp,{}).get("routes",{}),
+            "hud": "native" if wp=="wp03" else "GUI025000" if (plugin or wp in adapters) else None,
+        }
+    return {"sdk":build.L0_SDK_VERSION, "slots":inventory}
+
+
 def demo(build):
     root = build.WB14_ROOT
     used = build.LEGACY_KEYS | build.l0_observers().keys()
@@ -180,6 +207,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="op",required=True)
     subs.add_parser("demo")
+    subs.add_parser("inspect", help="List compile-time SDK capabilities by weapon").add_argument("key",nargs="?")
     subs.add_parser("adapt").add_argument("key",choices=["wp09"])
     existing = subs.add_parser("existing",help="Regression for wp09/wp10. Use tests/check_l0_sdk.py for 1.15.")
     existing.add_argument("key",choices=["l0","wp09","wp10"],nargs="?",default="l0")
@@ -204,6 +232,9 @@ def main():
         run(build,args)
     elif args.op=="demo":
         demo(build)
+    elif args.op=="inspect":
+        require(args.key is None or re.fullmatch(r"wp(?:0[0-9]|1[0-3])",args.key),"Expected wp00..wp13")
+        print(json.dumps(inspect_slots(build,args.key),ensure_ascii=False,indent=2))
     else:
         require(re.fullmatch(r"wp(?:0[0-9]|1[0-3])",args.key), "Expected wp00..wp13")
         if args.op=="new":

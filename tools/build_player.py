@@ -14,6 +14,7 @@ if not __debug__:
 
 from build import L0_VERSION as VERSION
 from tools import build_cb07 as cb
+from tools import player_registry
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "dist" / "l0-player"
@@ -32,7 +33,8 @@ MODULES = (
     "core/motion_player", "boost/state", "combat/damage", "combat/offset",
     "ui/locales", "ui/catalog115", "player/surface", "player/hud", "ui/menu",
     "native2/gauntlet_animation", "native2/bracer_model", "player/animation",
-    "boost/wp09_fx115", "player/wp10_draw", NATIVE, "weapons/wp09_charge_blade",
+    "boost/wp09_fx115", "player/weapon_sdk", "player/wp10_receipts", "player/wp10_draw",
+    NATIVE, "weapons/wp09_charge_blade",
     "weapons/wp10_insect_glaive", "lifecycle",
 )
 # The private catalog references GUI025000 in the original 1.15 PAK.
@@ -126,12 +128,15 @@ def player_effects(body):
 
 
 def host():
+    adapters = player_registry.load(VERSION,ROOT)
     if cb.sha(source(NATIVE).encode("utf8")) != NATIVE_SHA:
         raise ValueError("The read-only Ascendance 1.15 adapter has changed")
     chunks = ["local PLAYER_VERSION=" + json.dumps(VERSION), source("player/header"),
               "local function initialize_runtime()"]
     for name in MODULES:
         body = source(name)
+        if name == "player/weapon_sdk":
+            body = cb.edit(body, [("-- PLAYER_ROUTE_TABLE", player_registry.lua_routes(adapters))])
         if name == "core/config":
             # Register before the first load. A legacy schema migration can
             # immediately persist defaults, before any input module runs.
@@ -236,6 +241,45 @@ def draw_driver(text):
     return cb.edit(text, edits)
 
 
+def receipt_driver(text):
+    # Preserve the complete, pinned payment function. Only the three audited
+    # entry sites may present a receipt. Normal follow-ups keep their policy.
+    pay = "    function boost.pay(ticket,route)\n"
+    restore = "    function boost.restore(saved,session,quest,legacy_started)\n"
+    start = text.index(pay)
+    original = text[start:text.index(restore, start)]
+    wrapped = cb.edit(original, [
+        (pay, "    local function charge_ticket(ticket,route,permit)\n"),
+        ('"activation",manual)', '"activation",manual,permit)'),
+    ])
+    entry = "    function boost.inputs(input,sample_only)\n"
+    neutral = "        boost.neutral=s\n"
+    finished = "        local s=boost.neutral;boost.neutral=nil;boost.key_claim=nil\n"
+    edits = [
+        (original, wrapped + source("player/wp09_payment") + "\n"),
+        (entry, source("player/wp09_receipts") + "\n" + entry),
+        (neutral, "        if keyboard then\n"
+         "            s.wb14_neutral=true\n"
+         '            if not mod.driver115.offer(s,"neutral") then return false end\n'
+         "        end\n" + neutral),
+        (finished, finished + "        mod.driver115.cancel_receipt(s)\n"),
+        ('boost.pay(s,"neutral")', 'boost.pay(s,"neutral",wb14_entry_proof)'),
+    ]
+    for flow, route in (("axe", "axe"), ("quick", "sword")):
+        anchor = f"        mod.driver115.tag(p,i)\n        {flow}.pending=p"
+        error = f"        if not ok then {flow}.pending=nil;error(accepted)end"
+        rejected = f"            if {flow}.pending==p then {flow}.pending=nil end"
+        edits.extend([
+            (anchor, "        mod.driver115.tag(p,i)\n"
+             f'        if not mod.driver115.offer(p,"{route}",i) then return false end\n'
+             f"        {flow}.pending=p"),
+            (error, f"        if not ok then mod.driver115.cancel_receipt(p);{flow}.pending=nil;error(accepted)end"),
+            (rejected, rejected + "\n            mod.driver115.cancel_receipt(p) -- " + route),
+            (f'boost.pay(p,"{route}")', f'boost.pay(p,"{route}",wb14_entry_proof)'),
+        ])
+    return cb.edit(text, edits)
+
+
 def charge_blade(data):
     """Start at the pinned CB07 bytes. Preserve all combat and payment sites."""
     assert cb.sha(data) == cb.AFTER[ENGINE]
@@ -249,9 +293,10 @@ def charge_blade(data):
         ("mod.wb14=_G.WB14_HOST\n",
          "mod.wb14=_G.WB14_HOST\n"
          'assert(mod.wb14 and mod.wb14.checked_layer and mod.wb14.checked_item and mod.wb14.player_attached '
-         'and mod.wb14.input_weapon_is_current and mod.wb14.VERSION=="'
+         'and mod.wb14.input_weapon_is_current and mod.wb14.weapon_sdk '
+         'and mod.wb14.weapon_sdk.version==mod.wb14.VERSION and mod.wb14.VERSION=="'
          + VERSION + '","WB14 L0 player mismatch")\n'
-         "mod.player_version=mod.wb14.VERSION\n"),
+         "mod.player_version=mod.wb14.VERSION\nlocal wb14_entry_proof={}\n"),
         ('and host.active_plugin.engine==mod and same(h,mod.cache.hunter)',
          'and host.active_plugin.engine==mod and same(h,mod.cache.hunter) and host.input_weapon_is_current(h)'),
         ('    function driver.key_owner(s)\n        if not s.g_restart then return true end',
@@ -293,7 +338,7 @@ def charge_blade(data):
     for token in ("boost.policy.pay(", "boost.pay(", "changeActionRequest", "sdk.hook",
                   "set_native_field(", "changeMotion(", "bracer_fx.ignite(", "bracer_fx.post("):
         assert old.count(token) == new.count(token), token
-    new = draw_driver(new)
+    new = receipt_driver(draw_driver(new))
     for token in ("boost.policy.pay(", "boost.pay(", "sdk.hook", "bracer_fx.ignite("):
         assert old.count(token) == new.count(token), token
     assert new.count("changeActionRequest") == old.count("changeActionRequest") + 1
