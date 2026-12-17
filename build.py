@@ -2,6 +2,7 @@
 
 Supports:
   python build.py --l0            -> independent native L0 observation package
+  python build.py --l0-player HUD02.zip -> player package and two-script HUD02 update
   python build.py --weapon wp10   -> WB14-Wp10-InsectGlaive-Fluffy.zip
   python build.py --all           -> WB14-AllWeapons-Fluffy.zip
   python build.py                 -> builds every registered standalone and all
@@ -388,9 +389,23 @@ def build_l0(out: Path) -> Path:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--l0", action="store_true", help="Build the L0 native observer only")
+    ap.add_argument("--l0-player", type=Path, metavar="ZIP", help="Build from pinned HUD02 or public v1.2.2-test resources")
+    ap.add_argument("--hud-template", type=Path, help="Unmodified wp00_eua.user.3 (required with public resources)")
+    ap.add_argument("--ascendance", type=Path, metavar="FMM", help="Also compare all 32 original 1.15 files against the supplied archive")
     ap.add_argument("--weapon", help="Build standalone package for a specific weapon key (e.g. wp10)")
     ap.add_argument("--all", action="store_true", help="Build unified All-Weapons bundle")
     args = ap.parse_args()
+    if args.l0_player:
+        if args.l0 or args.weapon or args.all:
+            ap.error("--l0-player is a separate target")
+        from tools import build_player
+        folder = build_player.make(args.l0_player, args.ascendance, template=args.hud_template)
+        print(f"BUILT {folder}")
+        for p in sorted(folder.glob("*.zip")):
+            print(f"{p.name} sha256={sha256(p.read_bytes())}")
+        return
+    if args.ascendance or args.hud_template:
+        ap.error("--ascendance and --hud-template require --l0-player")
     if args.l0:
         if args.weapon or args.all:
             ap.error("--l0 is a standalone target")

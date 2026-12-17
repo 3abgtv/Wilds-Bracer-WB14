@@ -1,15 +1,16 @@
 -- MODULE boost/state
 do
 local initialize=(function()
--- Shared 14-weapon Boost Bracer resource state machine (reserve 0..300, 25s timer, skills, pauses, wound rewards).
+-- Shared 14-weapon Boost Bracer resource state machine (profile units, skills, pauses, wound rewards).
 return function(mod)
+    local native=mod.bracer_native or mod.DEV
     local b={
         ready=false,paused=false,in_tent=false,hosted_view=nil,
         state={
             phase="inactive", -- "inactive" | "active" | "ending"
-            reserve=300,      -- 0..300 (3 stocks)
+            reserve=native.boost_initial or native.boost_capacity or 300,
             remaining=0.0,
-            duration=25.0,
+            duration=native.boost_seconds or 25.0,
             serial=0,
             reason="new session",
             action_hits=0,
@@ -21,9 +22,17 @@ return function(mod)
     local st=mod.stats.boost
     local lastClock=nil
 
-    local function max_reserve() return mod.DEV.boost_capacity or 300 end
-    local function stock_cost() return mod.DEV.boost_cost or 100 end
-    local function base_dur() return mod.DEV.boost_seconds or 25.0 end
+    -- Policy calls can arrive from a mounted engine outside its active tick.
+    -- Select units by the actual ledger, never by the currently displayed weapon.
+    local function units(s)
+        if s==b.state then return native end
+        return mod.DEV
+    end
+    function b.profile()
+        local p=mod.active_plugin
+        return p and p.hosted and mod.DEV or native
+    end
+    local function stock_cost(s) return units(s).boost_cost or 100 end
 
     -- One policy for native and hosted engines. Each engine advances its own
     -- action token exactly once, and retains its own presentation callbacks.
@@ -34,7 +43,7 @@ return function(mod)
     end
     function policy.credit(s,amount,rate)
         if not mod.valid(amount) or amount<=0 then return 0 end
-        local n=math.min(math.max(0,max_reserve()-s.reserve),amount*(rate or 1))
+        local n=math.min(math.max(0,(units(s).boost_capacity or 300)-s.reserve),amount*(rate or 1))
         s.reserve=s.reserve+n
         return n
     end
@@ -42,12 +51,12 @@ return function(mod)
     -- with no intermediate stop, refund, or extension of the old timer.
     function policy.can_pay(s,restart)
         return (s.phase=="inactive" or (restart==true and s.phase=="active" and s.remaining>0))
-            and s.reserve+1e-6>=stock_cost()
+            and s.reserve+1e-6>=stock_cost(s)
     end
     function policy.pay(s,rate,reason,restart)
         if not policy.can_pay(s,restart) then return false end
-        s.reserve=math.max(0,s.reserve-stock_cost())
-        s.duration=base_dur()*(mod.valid(rate) and rate>=1 and rate<=4 and rate or 1)
+        s.reserve=math.max(0,s.reserve-stock_cost(s))
+        s.duration=(units(s).boost_seconds or 25.0)*(mod.valid(rate) and rate>=1 and rate<=4 and rate or 1)
         s.remaining=s.duration;s.phase="active";s.tail_unit=nil;s.tail_elapsed=0
         s.serial=(s.serial or 0)+1;s.reason=reason
         return true
@@ -68,7 +77,8 @@ return function(mod)
                 owner.stop("current move ended",true)
             end
         elseif s.phase=="inactive" then
-            owner.add((mod.DEV.boost_natural_per_second or 1)*dt,"natural")
+            local rate=mod.bracer_rate and units(s)==native and mod.bracer_rate() or mod.DEV.boost_natural_per_second or 1
+            owner.add(rate*dt,"natural")
         end
     end
 
@@ -94,12 +104,18 @@ return function(mod)
         return p and p.hosted and p
     end
     function b.current()
-        if hosted() then return b.hosted_view end
+        local p=hosted()
+        if p then
+            if mod.bracer_profiles and (p.external_hud or not p.engine) then return nil end
+            return b.hosted_view
+        end
+        if mod.bracer_profiles and not mod.active_plugin then return nil end
         return b.state
     end
     function b.is_active()
+        if mod.bracer_profiles and not mod.active_plugin then return false end
         if hosted() then
-            local v=b.hosted_view
+            local v=b.current()
             return v~=nil and v.phase=="active" and v.remaining>0
         end
         return b.state.phase=="active" and b.state.remaining>0.0
@@ -108,6 +124,7 @@ return function(mod)
     function b.can_activate()
         local p=hosted()
         if p then return p.can_activate() end
+        if mod.bracer_profiles and not mod.active_plugin then return false end
         return mod.cfg.enabled and not b.paused and not b.in_tent and policy.can_pay(b.state,true)
     end
 
@@ -140,27 +157,46 @@ return function(mod)
     end
     -- Hand off reserve only within one hunter session. Checkpoints loaded by
     -- late hosted initialization must not supersede a live weapon switch.
+    local function ledger(p)
+        if not p or (p.bracer and p.bracer.external) then return nil end
+        if p.hosted then return p.engine and p.engine.boost end
+        return b
+    end
     function b.leave(p,keep)
-        local owner=p and p.hosted and p.engine and p.engine.boost or b
-        if keep and p then b.carry=owner.state.reserve
-        elseif not keep then b.carry=nil;b.in_tent=false end
+        local owner=ledger(p)
+        if not keep then
+            b.carry=nil;b.in_tent=false
+            if mod.bracer_profiles then
+                b.state.reserve=native.boost_initial;b.state.duration=native.boost_seconds
+                b.state.serial=0
+                if mod.cache.hunter then b.new_hunter=true end
+            end
+        elseif owner then
+            -- Carry fractional stocks through the native observer without touching its gauge.
+            local value=owner.state.reserve
+            b.carry=mod.valid(value) and math.min(3,math.max(0,value/stock_cost(owner.state))) or nil
+        end
+        if not owner then return end
         if owner~=b then
             if owner.stop then owner.stop("weapon_change") else policy.stop(owner.state,"weapon_change") end
             owner.ignition=nil;owner.intent=nil;owner.dirty=true;owner.wb14_reserve=nil
         end
     end
     function b.enter(p)
-        if not p or b.carry==nil then return end
-        local owner=p.hosted and p.engine and p.engine.boost or b
+        local owner=ledger(p)
+        if not owner or (b.carry==nil and not b.new_hunter) then return end
+        local d=units(owner.state)
+        local points=b.carry and b.carry*stock_cost(owner.state) or d.boost_initial or d.boost_capacity
         policy.stop(owner.state,"weapon_change")
-        owner.state.reserve=b.carry
+        owner.state.reserve=points
         if owner~=b then
             owner.dirty=true
-            if not owner.initialized then owner.wb14_reserve=b.carry end
+            if not owner.initialized then owner.wb14_reserve=points end
         end
-        b.carry=nil
+        b.carry=nil;b.new_hunter=nil
     end
     function b.add_reserve(points)
+        if mod.bracer_profiles and not mod.active_plugin then return 0 end
         if hosted() or b.paused or b.in_tent then return 0 end
         return policy.credit(b.state,points,b.skill_rates())
     end
@@ -186,7 +222,7 @@ return function(mod)
         local p=hosted();if p then return false end
         if not mod.cfg.enabled then return end
         st.wound_rewards=st.wound_rewards+1
-        mod.rules.reward(b.add_reserve,stock_cost()*0.25)
+        mod.rules.reward(b.add_reserve,native.boost_scar or stock_cost(b.state)*0.25)
     end
 
     function b.grant_counter(kind,points,extFrac)

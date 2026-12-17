@@ -15,7 +15,13 @@ return function(mod)
     -- Ignore stale entries in mixed native sound containers. A genuine API
     -- error still reaches the original weapon-specific error handler.
     local function bank_matches(list,i,matches,path)
-        local bank=list:call("get_Item",i)
+        local bank
+        if mod.checked_item then
+            bank=mod.checked_item(list,i,"get_Count")
+            if not mod.live(bank) then return false end
+        else
+            bank=list:call("get_Item",i)
+        end
         return bank and matches(bank,path)
     end
     function vs.matches_bank(list,i,matches,path)

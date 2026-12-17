@@ -55,6 +55,7 @@ return function(mod)
 
     local function apply_motion(layer,bank,mot,startFrame,blendFrames)
         if not layer then return false end
+        if mod.live and not mod.live(layer) then return false end
         local sf=(startFrame or 0.0)+0.0
         local bf=blendFrames and (blendFrames+0.0) or 0.0
         if bf>0 and mp.crossfade~=nil and mp.smooth~=nil then
@@ -65,6 +66,7 @@ return function(mod)
                 mp.stats.blends=mp.stats.blends+1
                 return true
             end
+            if okB and mod.bracer_profiles then return false end
         end
         local okC,result=pcall(function() return layer:call(CHANGE_SIG,bank,mot,sf) end)
         if not okC then
@@ -91,7 +93,7 @@ return function(mod)
     local function restore_root(session)
         if not (session and session.root_before and session.root_applied) then return end
         local hunter=session.hunter or mod.cache.hunter
-        if not hunter then return end
+        if not hunter or (mod.live and not mod.live(hunter)) then return end
         local okG,cur=pcall(function() return hunter:call("get_ActionRootTransRate") end)
         local curVec=okG and read_vec3(cur) or nil
         if curVec and same_vec3(curVec,session.root_applied) then
@@ -106,13 +108,16 @@ return function(mod)
 
     local function stop_weapon_interp()
         local w=mod.cache.weapon
-        if not w then return end
+        if not w or (mod.live and not mod.live(w)) then return end
+        if mod.owns_glaive and not mod.owns_glaive() then return end
         pcall(function() w:call("forceStopHandToOffInterpolation") end)
     end
 
     function mp.request_action(cat,idx)
         local h=mod.cache.hunter
         if not (h and cat~=nil and idx~=nil) then return false end
+        if mod.bracer_profiles and (not mod.input_weapon_is_current(h) or mod.boost.paused or mod.boost.in_tent
+            or mod.active_plugin~=mod.weapons[10] or not mod.cfg.enabled) then return false end
         local aidTD=sdk and sdk.find_type_definition and sdk.find_type_definition("ace.ACTION_ID")
         local ok=false
         if aidTD and ValueType and ValueType.new then
@@ -129,14 +134,14 @@ return function(mod)
                 local okR,res=pcall(function() return h:call(mp.req_sig,mp.base_layer or 0,aid,false) end)
                 if okR and res~=false then
                     called=true
-                else
+                elseif not mod.bracer_profiles then
                     local okR2,res2=pcall(function() return h:call("changeActionRequest",mp.base_layer or 0,aid,false) end)
                     called=okR2 and res2~=false
                 end
                 assert(called,"action request failed")
             end)
         end
-        if not ok and mod.cache.action_ctrl then
+        if not ok and mod.cache.action_ctrl and not mod.bracer_profiles then
             ok=pcall(function() mod.cache.action_ctrl:call("changeActionRequest",cat,idx) end)
         end
         return ok==true
@@ -146,11 +151,13 @@ return function(mod)
         local layer=mod.cache.layer
         local hunter=mod.cache.hunter
         if not (spec and layer and hunter) then return false end
+        if mod.owns_glaive and (not mod.owns_glaive(hunter) or not mod.live(layer)) then return false end
         if spec.can_enter and not spec.can_enter() then return false end
         local prevBank=layer:call("get_MotionBankID")
         local prevMot=layer:call("get_MotionID")
         local ok=apply_motion(layer,spec.bank_id,spec.mot_id,spec.start_frame or 0.0,spec.blend_in or 5.0)
         if not ok then return false end
+        if mod.owns_glaive and (not mod.owns_glaive(hunter) or not mod.live(layer)) then return false end
 
         local _,_,_,curShort=mod.current_action(hunter)
         local session={
@@ -186,7 +193,9 @@ return function(mod)
         if spec.ex_window and mod.input and mod.input.begin_ex_window then
             mod.input.begin_ex_window(spec.ex_window)
         end
-        if spec.on_entered then
+        if spec.confirm_pose then
+            session.awaiting_entry=true
+        elseif spec.on_entered then
             pcall(spec.on_entered,session)
         end
         return true
@@ -200,6 +209,7 @@ return function(mod)
             mp.stats.timeouts=mp.stats.timeouts+1
             return false
         end
+        if mod.owns_glaive and not mod.owns_glaive(p.hunter) then return false end
         if not mod.same(p.hunter,mod.cache.hunter) then return false end
         return mp.commit(p.spec)
     end
@@ -235,8 +245,12 @@ return function(mod)
             local _,_,_,curShort=mod.current_action(hunter)
             local wasSame=(curShort==c.short)
             if not wasSame or spec.reenter then
-                mp.request_action(c.cat,c.idx)
+                local accepted=mp.request_action(c.cat,c.idx)
                 mp.stats.carrier_requests=(mp.stats.carrier_requests or 0)+1
+                if mod.bracer_profiles and not accepted then
+                    mp.pending=nil
+                    return false
+                end
                 -- The native enter hook can commit during request_action.
                 if not mp.pending then return mp.active~=nil and mp.active.spec==spec end
                 _,_,_,curShort=mod.current_action(hunter)
@@ -255,6 +269,7 @@ return function(mod)
         local s=mp.active
         local layer=mod.cache.layer
         if not (s and layer) then return nil,false end
+        if mod.live and (not mod.live(layer) or not mod.input_weapon_is_current(s.hunter)) then return nil,false end
         local bid=layer:call("get_MotionBankID")
         local mid=layer:call("get_MotionID")
         if bid~=s.bank_id or mid~=s.mot_id then
@@ -268,7 +283,9 @@ return function(mod)
             end
             return nil,false
         end
-        local f=layer:call("get_Frame") or 0.0
+        local f=layer:call("get_Frame")
+        if s.awaiting_entry and (not mod.valid(f) or f<0) then return nil,false end
+        f=f or 0.0
         if s.pose_pending then
             if f>(s.start_frame+12.0) and s.wait_ticks<2 then
                 s.wait_ticks=s.wait_ticks+1
@@ -280,6 +297,14 @@ return function(mod)
             end
             s.pose_pending=false
         end
+        if s.awaiting_entry then
+            local _,_,_,short=mod.current_action(s.hunter)
+            if short~=s.carrier_short or f>s.start_frame+12 or not s.spec.can_enter() then return nil,false end
+            s.awaiting_entry=nil
+            local ok,paid=pcall(s.spec.on_entered,s)
+            if not ok then mod.fail("wp10.entry",paid) end
+            if not ok or paid==false then return nil,false end
+        end
         return f,true
     end
 
@@ -290,6 +315,7 @@ return function(mod)
         if s then
             restore_root(s)
             local layer=mod.cache.layer
+            if mod.owns_glaive and (not mod.owns_glaive(s.hunter) or not mod.live(layer)) then blendOut=false end
             if blendOut and s.spec.exit_to_idle and layer and
                 layer:call("get_MotionBankID")==s.bank_id and layer:call("get_MotionID")==s.mot_id then
                 -- Never rewind the underlying attack to frame 0 on completion.
@@ -346,6 +372,12 @@ return function(mod)
     end
 
     function mp.step()
+        if mod.bracer_profiles and (not mod.cfg.enabled or mod.boost.paused or mod.boost.in_tent) then
+            if mp.pending or (mp.active and (mp.active.awaiting_entry or not mod.cfg.enabled)) then
+                mp.stop("interrupted",false)
+            end
+            return
+        end
         local p=mp.pending
         if p then
             local _,cat,idx,short=mod.current_action(mod.cache.hunter)
@@ -388,6 +420,12 @@ return function(mod)
                         if not (mod.alive and mod.cfg.enabled) then return end
                         if not (mp.active and mp.active.lock_weapon_constraint) then return end
                         local w=sdk.to_managed_object(args[2])
+                        if mod.owns_glaive then
+                            if not mod.owns_glaive() or not mod.live(w) or not mod.live(mod.cache.weapon) then return end
+                            local h=mod.cache.hunter
+                            local ok,current=pcall(h.call,h,"get_Weapon")
+                            if not ok or not mod.live(current) or not mod.same(w,current) then return end
+                        end
                         if mod.cache.weapon and mod.same(w,mod.cache.weapon) then
                             mp.stats.weapon_guards=mp.stats.weapon_guards+1
                             if sdk.PreHookResult and sdk.PreHookResult.SKIP_ORIGINAL then

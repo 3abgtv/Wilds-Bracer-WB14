@@ -1,34 +1,49 @@
-# WB14 L0 2.0.0-alpha.2
+# WB14 L0 2.0
 
 WB14 是《怪物猎人 荒野》的增幅护腕开发项目。14 个武器槽位用于分工。目前主要验证太刀、盾斧和操虫棍，三者的实机进度不同。
 
 [开发指南](bench/GUIDE.md) · [接口](bench/CONTRACT.md) · [武器登记](docs/registry/weapons.csv) · [贡献说明](CONTRIBUTING.md) · [MIT License](LICENSE)
 
+## [玩家版 2.0.0-rc.1](docs/L0_PLAYER.md)
+
+保留完整 Ascendance Long Sword 1.15。盾斧和操虫棍各自处理动作、扣费和回充，L0 负责输入、切换、通用护腕与新版 GUI025000。**闪避延迟默认关闭，太刀仍在可选范围内。** 需要时按 F9，在按键页选择“操虫棍和太刀”或“所有已接入武器”。旧配置不会自动开启该延迟。
+
+本候选仍需单人实机验收。查看[按键、依赖、构建与恢复](docs/L0_PLAYER.md)。已有的 CB07 实测只覆盖当时版本。仓库不附带原作者 1.15，请勿叠装多份 WB14 入口。
+
 ## 当前可验证的内容
 
 | 路径 | 作用 | 限制 |
 |---|---|---|
+| [玩家版 2.0.0-rc.1](docs/L0_PLAYER.md) | 三把武器共用一个宿主。盾斧保留 CB07 路径，虫棍增加收刀 Z，原版太刀保留自身逻辑。 | 需要完整 1.15 和匹配的本地资源。切换、重开、护腕与稳定性待整体验收。 |
 | [L0 观察 SDK 2.0.0-alpha.2](docs/L0_ALPHA.md) | 观察本地猎人、武器切换、输入、原生储备、增幅序号和 GUI025000 状态。提供护腕动画来源选择接口。 | 独立观察包不执行战斗动作。缺少已验证的原生请求入口时返回 `unavailable`。 |
 | [盾斧 CB07 兼容候选](docs/CB07.md) | 在固定 HUD02 基线上保留武器引擎，处理 G 重开动作、新版计时与储备显示，以及直接进场时的前臂特效。 | 直接以盾斧进场已确认特效可见。实测为收刀 G 首开、拔刀 Z 重开，拔刀 G 重开仅通过离线测试。完整构建需要指定的 HUD02 输入包。 |
 | [历史兼容回归](bench/EXISTING.md) | 单独检查既有盾斧和操虫棍逻辑。 | 仅用于维护。新插件使用二代清单。 |
 
-**太刀完整保留 Ascendance 1.15。** 自研武器统一使用新版 GUI025000。武器已有护腕表现时优先使用自身来源。各武器保留原有回充规则。不要将观察包、HUD02 差异包和其他 WB14 入口叠装。仓库不提供 1.15 原件。
+武器自带护腕动画优先。提供可逆开关的武器可选择 L0 通用动画。现有模型归属不清或引用失效时，L0 跳过接管。
 
 ## 快速验证
 
-使用包含 `src/native2/sdk.lua` 的检出目录和 Python 3.12。SDK 合入主线前从 `feat/l0-native-v2` 开发，合入后使用最新 `main`。装好 [Lua 运行时依赖](bench/requirements.txt) 后在仓库根执行以下命令。
+
 
 ```powershell
 python -B bench/wb.py demo
 python -B tests/check_l0_alpha.py
 python -B tests/check_cb07.py
+python -B tests/check_player.py
 python -B bench/wb.py existing l0
 python -B bench/kit.py audit
 python -B bench/selftest.py --l0
 python -B build.py --l0
 ```
 
-构建结果为 `dist/WB14-L0-2.0.0-alpha.2.zip`。盾斧差异包有[单独的构建、验收与恢复步骤](docs/CB07.md)。两条路径都不会自动安装或启动游戏。实机只在授权的单人环境中测试，先备份并验证恢复。
+以上命令生成观察包 `dist/WB14-L0-2.0.0-alpha.2.zip` 并运行本地模拟。持有指定 HUD02 和原作者 1.15 包时，在同一目录构建玩家版。
+
+```powershell
+python -B tests/check_player.py --hud02 WB14-L0-115-HUD02.zip --ascendance Ascendance_Long_Sword_v1.15_FMM.zip
+python -B build.py --l0-player WB14-L0-115-HUD02.zip --ascendance Ascendance_Long_Sword_v1.15_FMM.zip
+```
+
+没有 HUD02 时可用[固定版本公开资源与本地模板](docs/L0_PLAYER.md#可复现构建)。完整包、HUD02 两脚本更新和校验清单位于 `dist/l0-player/` 下。所有命令都不会自动安装或启动游戏。实机只在授权的单人环境中测试，先备份并演练恢复。
 
 ## 历史版本
 

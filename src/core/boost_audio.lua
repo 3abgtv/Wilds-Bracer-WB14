@@ -60,23 +60,30 @@ return function(mod)
     local function wanted()
         return mod.alive==true and mod.cfg and mod.cfg.enabled~=false and mod.cfg.boost_audio~=false
             and (ba.request.gauntlet or ba.request.hud) and not ba.disabled and mod.active_plugin~=nil
+            and mod.active_plugin.external_gauntlet~=true
             and mod.cache and mod.cache.hunter~=nil and mod.cache.go~=nil
     end
 
+    local function live(o) return o and (not mod.live or mod.live(o)) end
+    local function item(list,index,kind)
+        if mod.checked_item then return mod.checked_item(list,index,kind) end
+        if kind=="get_Count" then return list:call("get_Item",index) end
+        return list:get_element(index)
+    end
     local function bank_matches(bank,target)
-        local path=bank and bank:call("get_ResourcePath")
+        local path=live(bank) and bank:call("get_ResourcePath")
         return type(path)=="string" and path:lower():gsub("\\","/")==target
     end
 
     local function is_bank_registered(container,target)
-        local list=container and container:call("get_BankResourceList")
-        if not list then return false end
+        local list=live(container) and container:call("get_BankResourceList")
+        if not live(list) then return false end
         local cnt=list:call("get_Count") or 0
         for i=0,math.min(cnt,256)-1 do
             if mod.vfx_sfx and mod.vfx_sfx.matches_bank then
                 if mod.vfx_sfx.matches_bank(list,i,bank_matches,target) then return true end
             else
-                local b=list:call("get_Item",i)
+                local b=item(list,i,"get_Count")
                 if b and bank_matches(b,target) then return true end
             end
         end
@@ -100,21 +107,21 @@ return function(mod)
     end
 
     local function acquire_template(container)
-        if ba.template then return ba.template end
+        if live(ba.template) then return ba.template end
         local okL,lists=pcall(function() return container:call("get_AllTriggerInfoListData") end)
-        if okL and lists then
+        if okL and live(lists) then
             local cnt=lists:call("get_Count") or 0
             for i=0,math.min(cnt,128)-1 do
-                local data=lists:call("get_Item",i)
-                local list=data and data:call("get_TriggerInfoList")
-                if list then
+                local data=item(lists,i,"get_Count")
+                local list=live(data) and data:call("get_TriggerInfoList")
+                if live(list) then
                     local len=list:call("get_Length") or 0
                     for j=0,math.min(len,256)-1 do
-                        local info=list:get_element(j)
-                        local valid,yes=pcall(function() return info:call("get_Valid") end)
+                        local info=item(list,j,"get_Length")
+                        local valid,yes=pcall(function() return live(info) and info:call("get_Valid") end)
                         if valid and yes==true then
                             local okC,cloned=pcall(function() return info:call("MemberwiseClone()"):add_ref() end)
-                            if okC and cloned then
+                            if okC and live(cloned) then
                                 cloned:set_field("_StopOnEffectVanished",false)
                                 cloned:set_field("_OffsetGameObj","")
                                 ba.template=cloned
@@ -131,7 +138,7 @@ return function(mod)
     local function stop_entry(e,fade)
         if not e or e.stopped then return end
         e.stopped=true
-        if e.id and ba.stop_method and e.go then
+        if e.id and ba.stop_method and live(e.go) then
             pcall(ba.stop_method.call,ba.stop_method,nil,e.go,e.id,fade or 45)
             ba.stats.stops=ba.stats.stops+1
         end
@@ -158,7 +165,7 @@ return function(mod)
         ba.stats.gauntlet=false;ba.stats.hud=false
         local c=ba.container
         for key,entry in pairs(ba.banks) do
-            if c and entry.requested and entry.data then
+            if live(c) and entry.requested and live(entry.data) then
                 pcall(c.call,c,UNLOAD,entry.data)
             end
             ba.banks[key]=nil
@@ -185,14 +192,15 @@ return function(mod)
         for channel,e in pairs(ba.active) do
             if e.bank==key then stop_entry(e,35);ba.active[channel]=nil end
         end
-        if ba.container and entry.requested and entry.data then
+        if live(ba.container) and entry.requested and live(entry.data) then
             pcall(ba.container.call,ba.container,UNLOAD,entry.data)
         end
         ba.banks[key]=nil;ba.stats[key]=false
     end
 
     function ba.is_ready(bankKey)
-        if not wanted() or not ba.template or not mod.same(ba.owner,mod.cache.go)
+        if not wanted() or not live(ba.template) or not live(ba.container) or not live(ba.owner) or not live(ba.hunter)
+            or (mod.live and not mod.input_weapon_is_current(ba.hunter)) or not mod.same(ba.owner,mod.cache.go)
             or not mod.same(ba.hunter,mod.cache.hunter) then return false end
         if bankKey then
             if not ba.request[bankKey] then return false end
@@ -218,13 +226,13 @@ return function(mod)
             local okU,ud=pcall(function() return sdk.create_userdata("soundlib.SoundBankListData",spec.user):add_ref() end)
             if okU and ud then entry.data=ud end
         end
-        if not entry.data then return false end
+        if not live(entry.data) or not live(container) then return false end
 
         if not entry.validated then
             local okB,list=pcall(function() return entry.data:get_field("_BankList") end)
-            if not (okB and list) then return false end
+            if not (okB and live(list)) then return false end
             local len=list:call("get_Length") or 0
-            if len~=1 or not bank_matches(list:get_element(0),spec.bank) then
+            if len~=1 or not bank_matches(item(list,0,"get_Length"),spec.bank) then
                 error("Unexpected WB14 bank list path: "..spec.user)
             end
             entry.validated=true
@@ -248,7 +256,7 @@ return function(mod)
             ba.next_check=now+.5
             if not bind_api() then return end
             local c=go:call("getComponent(System.Type)",ba.container_type)
-            if not c or not acquire_template(c) then return end
+            if not live(c) or not acquire_template(c) then return end
             ba.container=c;ba.owner=go
         end
         local function load(key)
@@ -273,12 +281,13 @@ return function(mod)
     end
 
     local function dispatch_cue(cueKey,cue,now)
-        if not (ba.container and ba.template and mod.cache and mod.same(ba.owner,mod.cache.go)) then return false end
+        if not (live(ba.container) and live(ba.template) and mod.cache and live(ba.owner)
+            and mod.same(ba.owner,mod.cache.go)) then return false end
         local bank=ba.banks[cue.bank]
         if not (bank and bank.ready) then return false end
         stop_cue_channel(cueKey)
         local okC,info=pcall(function() return ba.template:call("MemberwiseClone()"):add_ref() end)
-        if not (okC and info) then return false end
+        if not (okC and live(info)) then return false end
         info:set_field("_TriggerId",cue.trigger)
         info:set_field("_EventId",cue.event)
         info:set_field("_OffsetJointHash",cue.joint or 0xFFFFFFFF)
@@ -359,12 +368,15 @@ return function(mod)
         end
         local ok,err=pcall(function()
             local s=snap or mod.presentation.active_state()
-            if not s or not s.visible or s.in_tent or not s.go or not s.hunter
+            if not s or not s.visible or s.in_tent or not live(s.go) or not live(s.hunter)
+                or (mod.live and not mod.input_weapon_is_current(s.hunter))
                 or not s.hunter:call("get_IsMaster") then
                 if ba.candidate then ba.release() end
                 return
             end
-            if not ba.candidate or not mod.same(ba.candidate,s.go) or not mod.same(ba.hunter,s.hunter) then
+            if not live(ba.candidate) or not live(ba.hunter) or not mod.same(ba.candidate,s.go)
+                or not mod.same(ba.hunter,s.hunter) or (ba.container and not live(ba.container))
+                or (ba.template and not live(ba.template)) then
                 if ba.candidate then ba.release() end
                 ba.candidate=s.go;ba.hunter=s.hunter;ba.since=now;ba.frames=0
             end
@@ -414,12 +426,13 @@ return function(mod)
             -- Track active playing status & auto-expire
             local dict=next(ba.active) and ba.requests_field and ba.requests_field:get_data(nil) or nil
             for key,e in pairs(ba.active) do
-                if not mod.same(e.go,ba.owner) or now>=e.expires and not (dict and e.playing and now<e.started+10) then
+                if not live(e.go) or not live(ba.owner) or not mod.same(e.go,ba.owner)
+                    or now>=e.expires and not (live(dict) and e.playing and now<e.started+10) then
                     stop_entry(e,45)
                     ba.active[key]=nil
-                elseif dict then
+                elseif live(dict) then
                     local req=dict:call("ContainsKey",e.id) and dict:call("get_Item",e.id) or nil
-                    if req and not e.playing then
+                    if live(req) and not e.playing then
                         local pid=req:call("get_PlayingId")
                         if type(pid)=="number" and pid>0 and pid~=0xFFFFFFFF then
                             e.playing=pid

@@ -14,6 +14,7 @@ return function(mod)
     end
 
     local function count(motion)
+        if mod.live then assert(mod.live(motion),"Expired motion owner") end
         local n=motion:call("getDynamicMotionBankCount")
         assert(type(n)=="number" and n>=0 and n<=64 and n%1==0,"Invalid dynamic bank count: "..tostring(n))
         return n
@@ -21,7 +22,9 @@ return function(mod)
 
     local function load_holder(path)
         local key=normalize(path)
-        if pool.res_cache[key] then return pool.res_cache[key].holder end
+        if pool.res_cache[key] and (not mod.live or mod.live(pool.res_cache[key].holder)) then
+            return pool.res_cache[key].holder
+        end
         local res=sdk.create_resource("via.motion.MotionBankResource",key)
         if not res then
             -- Try explicit motbank extension fallback when required by runtime build
@@ -38,10 +41,11 @@ return function(mod)
         local found=nil
         local previous=nil
         for slot=0,n-1 do
+            if mod.live then assert(count(motion)==n,"Motion bank changed during lookup") end
             local d=motion:call("getDynamicMotionBank",slot)
             local ok,p=pcall(function()
-                local h=d and d:call("get_MotionBank")
-                return h and h:call("get_ResourcePath")
+                local h=d and (not mod.live or mod.live(d)) and d:call("get_MotionBank")
+                return h and (not mod.live or mod.live(h)) and h:call("get_ResourcePath")
             end)
             local np=ok and normalize(p) or nil
             if np and np==path then
@@ -51,6 +55,7 @@ return function(mod)
             end
         end
         local holder=load_holder(path)
+        if mod.live then assert(mod.live(holder) and mod.live(motion),"Expired bank resource") end
         if found then
             if previous~=path then
                 found.dynamic:call("set_MotionBank",holder)
@@ -63,6 +68,7 @@ return function(mod)
                 for _,id in ipairs(knownIds) do
                     local existing=motion:call("findMotionBank",id)
                     if existing then
+                        if mod.live then error("Bank ID collision: "..tostring(id)) end
                         mod.fail("motion_banks","Bank ID collision: "..tostring(id))
                     end
                 end
@@ -70,9 +76,15 @@ return function(mod)
             assert(n<64,"Dynamic motion bank capacity (64) reached")
             local d=assert(sdk.create_instance("via.motion.DynamicMotionBank")):add_ref()
             d:call("set_MotionBank",holder)
+            if mod.live then assert(count(motion)==n,"Motion bank changed before attach") end
             motion:call("setDynamicMotionBankCount",n+1)
+            if mod.live then assert(count(motion)==n+1,"Motion bank resize refused") end
             motion:call("setDynamicMotionBank",n,d)
-            found={motion=motion,slot=n,dynamic=d,path=path,family=familyKey,owner=ownerTag}
+            if mod.live then
+                assert(count(motion)==n+1 and mod.same(motion:call("getDynamicMotionBank",n),d),
+                    "Unconfirmed motion bank attachment")
+            end
+            found={motion=motion,slot=n,dynamic=d,path=path,family=familyKey,owner=ownerTag,owned=true}
             motion:call("setupMotionBank")
             st.attached=st.attached+1
         end
@@ -82,13 +94,15 @@ return function(mod)
     end
 
     function pool.detach(part)
-        if not part or not part.motion then return end
+        if not part or not part.motion or (mod.live and (not part.owned or not mod.live(part.dynamic))) then return end
         local okC,n=pcall(count,part.motion)
         if not okC then return end
         for slot=n-1,0,-1 do
+            if mod.live and count(part.motion)~=n then return end
             local cur=part.motion:call("getDynamicMotionBank",slot)
-            if mod.same(cur,part.dynamic) then
+            if (not mod.live or mod.live(cur)) and mod.same(cur,part.dynamic) then
                 if slot==n-1 then
+                    if mod.live and count(part.motion)~=n then return end
                     part.motion:call("setDynamicMotionBankCount",slot)
                     part.motion:call("setupMotionBank")
                     st.detached=st.detached+1

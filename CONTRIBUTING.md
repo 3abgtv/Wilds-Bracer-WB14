@@ -2,7 +2,9 @@
 
 **新武器使用 L0 观察 SDK 2.0.0-alpha.2。** 在本 SDK 合入 main 前，从 `OranImp/Wilds-Bracer-WB14:feat/l0-native-v2` 派生功能分支，向该分支提 Draft。主线包含本 SDK 后改用最新 main。使用同一检出的 `bench/` 工具，确认存在 `src/native2/sdk.lua`。历史 bench 分支提供的是 SDK 1.x 工具。
 
-`main` 受保护，须通过 PR、至少一人批准、`regression` 检查、与主线同步并解决对话后才能合并。禁止强推或删除主线。
+`main` 受保护，须通过 PR、与主线同步、通过 `regression` 并解决评审对话后才能合并。当前最低批准数为 0，维护者可自行审阅后合并。禁止强推或删除主线。
+
+观察 SDK 已进入 `main`。维护[玩家版](docs/L0_PLAYER.md)时从最新 `main` 开始。现有三把武器的玩家宿主与新武器观察接口分别构建、分别验收。
 
 ## 先认领
 
@@ -36,7 +38,7 @@ $py = ".\.venv\Scripts\python.exe"
 
 ## 验收
 
-[WB14 工作流](.github/workflows/wb14.yml)在 main 和 bench 的 push、目标为 main、bench 或 feat/l0-native-v2 的 PR 及手动运行时执行。先核对观察 SDK、清单、实际打包入口与负向用例，再基于固定哈希的公开包回归盾斧和操虫棍。太刀只验证 Ascendance 1.15 的观察接口。CI 使用只读权限，不上传成品，不创建 Release。CI 成功不代表自动合并或实机通过。
+[WB14 工作流](.github/workflows/wb14.yml)在 main 和 bench 的 push、目标为 main、bench 或 feat/l0-native-v2 的 PR 及手动运行时执行。先核对观察 SDK、清单、实际打包入口与负向用例，再基于固定哈希的公开包回归盾斧和操虫棍。玩家版另测统一入口、盾斧实际引擎、虫棍输入、护腕所有权和太刀 1.15 只读适配。闪避延迟在默认和手动开启两种设置下分别测试。CI 使用只读权限，不上传成品，不创建 Release。CI 成功不代表自动合并或实机通过。
 
 盾斧的 [CB07 兼容候选](docs/CB07.md) 单独验证。CI 运行不依赖原包的按键、界面和特效用例。在持有指定 HUD02 原包时，可另跑完整脚本回归。请分别注明输入包、角色起始武器、实测画面和恢复结果。
 

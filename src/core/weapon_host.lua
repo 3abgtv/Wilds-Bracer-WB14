@@ -86,6 +86,7 @@ return function(mod)
         return mod.native_hud~=nil and mod.native_hud.is_drawing~=nil and mod.native_hud.is_drawing()==true
     end
     function host.route_gauntlet_audio(name,serial,frame)
+        if mod.active_plugin and mod.active_plugin.external_hud==true then return false end
         if not (mod.boost_audio and mod.boost_audio.trigger_hosted) then return false end
         return mod.boost_audio.trigger_hosted(name,serial,frame)==true
     end
@@ -112,9 +113,14 @@ return function(mod)
             _G.WB14_HOST=mod
             local ok,e=pcall(require,p.engine_module)
             _G.WB14_HOST=previous
-            if not ok or type(e)~="table" or not e.boost or not e.cfg or (e.wb14 and e.wb14~=mod) then
+            if not ok or type(e)~="table" or not e.boost or not e.cfg or (e.wb14 and e.wb14~=mod)
+                or (mod.bracer_profiles and (e.wb14~=mod or e.player_version~=mod.VERSION or not e.driver115 or not e.driver115.key_confirm)) then
+                if mod.bracer_profiles and ok and type(e)=="table" and e.wb14==mod then
+                    if type(e.shutdown)=="function" then pcall(e.shutdown) end
+                    e.alive=false
+                end
                 p.load_failed=true;host.stats.load_errors=host.stats.load_errors+1
-                return fault(p,"load",e)
+                return fault(p,"load",ok and "engine version or host mismatch" or e)
             end
             p.engine=e;host.mounted[p.id]=e
             host.stats.mounted=host.stats.mounted+1
@@ -210,4 +216,3 @@ end
 end)()
 initialize(mod)
 end
-

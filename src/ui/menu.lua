@@ -160,37 +160,39 @@ return function(mod)
         end
         if imgui.separator then imgui.separator() end
 
+        local p=mod.active_plugin
+        local external=p and p.external_hud
+        if external then
+            imgui.text(cfg.language=="zh" and "太刀增幅和界面由 Ascendance 1.15 管理。闪避延迟可在按键页单独启用。" or "Ascendance 1.15 owns Long Sword Boost and HUD. Dodge delay is optional under Input.")
+        end
         if ui.tab==1 then
             local ce,ve=imgui.checkbox(t.enabled.."###WB14_ST_Enabled",cfg.enabled)
             if ce then cfg.enabled=ve; dirty=true end
 
-            local b=mod.boost.current() or {phase="unavailable"}
-            imgui.text(string.format("%s: %.0f / 300 | %s: %.1fs (%s)",t.boost_reserve,b.reserve or 0,t.boost_time,b.remaining or 0,b.phase))
-            mod.diag.draw_controls()
-            if imgui.button(t.fill_stocks.."###WB14_ST_Fill") then
-                local p=mod.active_plugin
-                if p and p.fill_boost then
-                    pcall(p.fill_boost)
-                elseif mod.boost and mod.boost.state then
-                    mod.boost.state.reserve=mod.DEV.boost_capacity or 300
+            local b=mod.boost.current()
+            if not mod.bracer_profiles then mod.diag.draw_controls() end
+            if p and b and not external then
+                local cap=(mod.boost.profile and mod.boost.profile() or mod.DEV).boost_capacity
+                imgui.text(string.format("%s: %.0f / %.0f | %s: %.1fs (%s)",t.boost_reserve,b.reserve or 0,cap,t.boost_time,b.remaining or 0,b.phase))
+                if not mod.bracer_profiles and imgui.button(t.fill_stocks.."###WB14_ST_Fill") then
+                    if p.fill_boost then pcall(p.fill_boost)
+                    elseif not p.hosted then b.reserve=cap end
                 end
-            end
-            if imgui.same_line then imgui.same_line() end
-            if imgui.button(string.format(t.toggle_boost,bName).."###WB14_ST_Toggle") then
-                local p=mod.active_plugin
-                if p and p.toggle_boost then
-                    pcall(p.toggle_boost)
-                else
-                    mod.boost.activate("menu",false)
+                if not mod.bracer_profiles and imgui.same_line then imgui.same_line() end
+                if not mod.bracer_profiles and imgui.button(string.format(t.toggle_boost,bName).."###WB14_ST_Toggle") then
+                    if p.toggle_boost then pcall(p.toggle_boost)
+                    elseif not p.hosted then mod.boost.activate("menu",false) end
                 end
             end
 
             if imgui.separator then imgui.separator() end
             imgui.text((t.ui_toggle_key or "Standalone UI Key")..": "..uName)
-            imgui.text(string.format(t.key_hint_boost,bName,pbLabel))
-            imgui.text(string.format(t.key_hint_driver,dName,bName,pdLabel))
+            if not external then
+                imgui.text(string.format(t.key_hint_boost,bName,pbLabel))
+                imgui.text(string.format(t.key_hint_driver,dName,bName,pdLabel))
+            end
         elseif ui.tab==2 then
-            if mod.hotkey and mod.hotkey.draw and mod.hotkey.draw(t) then
+            if not external and mod.hotkey and mod.hotkey.draw and mod.hotkey.draw(t) then
                 dirty=true
             end
             if mod.dodge_delay and mod.dodge_delay.draw and mod.dodge_delay.draw(t) then
@@ -198,20 +200,26 @@ return function(mod)
             end
         elseif ui.tab==3 then
             local plugin=mod.active_plugin
-            if plugin then
+            if plugin and not external then
                 imgui.text(string.format(t.key_hint_boost,bName,pbLabel).." | "..string.format(t.key_hint_driver,dName,bName,pdLabel))
                 if plugin.draw_menu then pcall(plugin.draw_menu,mod,t) end
-            else
+            elseif not plugin then
                 imgui.text(t.no_plugin)
             end
         elseif ui.tab==4 then
-            local ch,vh=imgui.checkbox(t.hud_show.."###WB14_ST_HudShow",cfg.boost_hud)
-            if ch then cfg.boost_hud=vh; dirty=true end
-            local cnh,vnh=imgui.checkbox((t.native_hud_opt or "Native GUI025000 HUD").."###WB14_ST_NativeHud",cfg.native_hud~=false)
-            if cnh then cfg.native_hud=vnh; dirty=true end
+            if mod.bracer_profiles then
+                local ch,vh=imgui.checkbox(t.native_hud_opt.."###WB14_ST_HudShow",cfg.boost_hud and cfg.native_hud)
+                if ch then cfg.boost_hud=vh;cfg.native_hud=vh;dirty=true end
+            else
+                local ch,vh=imgui.checkbox(t.hud_show.."###WB14_ST_HudShow",cfg.boost_hud)
+                if ch then cfg.boost_hud=vh; dirty=true end
+                local cnh,vnh=imgui.checkbox((t.native_hud_opt or "Native GUI025000 HUD").."###WB14_ST_NativeHud",cfg.native_hud~=false)
+                if cnh then cfg.native_hud=vnh; dirty=true end
+            end
             local cgm,vgm=imgui.checkbox((t.gauntlet_model_opt or "Physical Gauntlet Model").."###WB14_ST_GauntletModel",cfg.gauntlet_model~=false)
             if cgm then cfg.gauntlet_model=vgm; dirty=true end
-            if mod.weapons[3] then
+            if mod.player_menu then mod.player_menu(p) end
+            if mod.weapons[3] and not mod.bracer_profiles then
                 local cc,vc=imgui.checkbox((cfg.language=="zh" and "太刀 Beta 运镜（实验）" or "LS Beta camera (experimental)").."###WB14_Camera",cfg.beta_camera~=false)
                 if cc then cfg.beta_camera=vc;dirty=true end
             end
@@ -225,8 +233,10 @@ return function(mod)
                 local ch,vh=imgui.checkbox((zh and "HUD 音效" or "HUD audio").."###WB14_HAudio",req.hud)
                 if ch then req.hud=vh;cfg.audio_hud=vh;dirty=true end
             end
-            local cui,vui=imgui.checkbox((t.ui_hint_show or "Show UI Key Hint").."###WB14_ST_UIHint",cfg.ui_show_hint~=false)
-            if cui then cfg.ui_show_hint=vui; dirty=true end
+            if not mod.bracer_profiles then
+                local cui,vui=imgui.checkbox((t.ui_hint_show or "Show UI Key Hint").."###WB14_ST_UIHint",cfg.ui_show_hint~=false)
+                if cui then cfg.ui_show_hint=vui; dirty=true end
+            end
             local cs,vs=imgui.slider_float(t.hud_scale.."###WB14_ST_HudScale",cfg.hud_scale or 0.85,0.3,2.0)
             if cs then cfg.hud_scale=vs; dirty=true end
             local cx,vx=imgui.slider_float((t.hud_x_label or "HUD Position X").."###WB14_ST_HudX",cfg.hud_x or 0.5,0.0,1.0)
@@ -241,7 +251,7 @@ return function(mod)
             if imgui.separator then imgui.separator() end
             local cib,vib=imgui.slider_float((t.input_buffer_label or "Pre-Input Buffer").."###WB14_ST_Buf",cfg.input_buffer or 0.35,0.15,0.60)
             if cib then cfg.input_buffer=vib; dirty=true end
-            if mod.weapons[3] then
+            if mod.weapons[3] and not mod.bracer_profiles then
                 local label=cfg.language=="zh" and "太刀二连斩基础耐力" or "LS Double Slash stamina"
                 local ch,val=imgui.slider_float(label.."###WB14_DoubleCost",cfg.ls_double_cost,1,100)
                 if ch then cfg.ls_double_cost=val;dirty=true end
@@ -253,6 +263,7 @@ return function(mod)
             local cbp,vbp=imgui.checkbox((t.boost_prolonger_opt or "Power Prolonger").."###WB14_ST_Prolonger",cfg.boost_prolonger~=false)
             if cbp then cfg.boost_prolonger=vbp; dirty=true end
         elseif ui.tab==5 then
+            if mod.bracer_profiles then mod.diag.draw_controls() end
             imgui.text(string.format("%s: %d | %s: %d",t.weapon_swaps,mod.stats.player.swaps or 0,t.bank_attached,mod.stats.motion_banks.attached or 0))
             imgui.text(string.format("%s: %d | %s: %d | %s: %d",t.cmd_overrides,mod.command_result.overrides or 0,t.dmg_modified,mod.damage.modified or 0,t.offset_triggers,mod.offset.triggers or 0))
             local is=(mod.stats and mod.stats.input) or {}
@@ -266,7 +277,12 @@ return function(mod)
                 imgui.text(string.format("UI Key Auto: %s | scannedGame=%s (%d keys)",
                     mod.hotkey.name(info.key),tostring(info.scanned_game),info.game_keys_count or 0))
             end
-            imgui.text(string.format("%s: %d | HUD images: %d | v%s",t.status_errors,mod.stats.errors or 0,mod.hud.images_loaded or 0,tostring(mod.VERSION)))
+            imgui.text(string.format("%s: %d | v%s",t.status_errors,mod.stats.errors or 0,tostring(mod.VERSION)))
+            if mod.bracer_profiles then
+                local arm,fx=mod.stats.bracer_model,mod.stats.bracer_fx
+                imgui.text(string.format("Bracer %s | FX %s | %d plays / %d stops / %d rejected",
+                    arm.state,fx.state,fx.plays,fx.stops,fx.rejects))
+            end
             local nhs=mod.stats and mod.stats.native_hud
             if nhs then imgui.text(string.format("NativeHUD: state=%s drawing=%s ctrls=%d%s",tostring(nhs.state),tostring(nhs.drawing),nhs.controls or 0,nhs.error and (" err="..tostring(nhs.error)) or "")) end
             local gms=mod.stats and mod.stats.gauntlet_model
@@ -335,7 +351,11 @@ return function(mod)
                 if ce then cfg.enabled=ve; dirty=true end
                 local cl,vl=imgui.combo(t.language.."###WB14_Lang",cfg.language=="en" and 2 or 1,{"简体中文","English"})
                 if cl then cfg.language=(vl==2) and "en" or "zh"; dirty=true end
-                imgui.text(string.format("Boost: %s | Driver: %s | UI: %s",bName,dName,uName))
+                if mod.active_plugin and mod.active_plugin.external_hud then
+                    imgui.text("Ascendance 1.15 | WB14 UI  "..uName)
+                else
+                    imgui.text(string.format("Boost: %s | Driver: %s | UI: %s",bName,dName,uName))
+                end
                 imgui.tree_pop()
             end
 

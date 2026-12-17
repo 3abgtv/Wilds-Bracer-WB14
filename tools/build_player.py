@@ -1,0 +1,293 @@
+"""Build WB14 L0 player from tracked source and a verified local resource donor.
+
+Nothing is downloaded, executed from the donor or written to a game directory.
+The observer and historical 1.x builders are not involved in this target.
+"""
+import io
+import json
+from pathlib import Path
+import re
+import zipfile
+
+if not __debug__:
+    raise RuntimeError("WB14 player checks require Python without -O or PYTHONOPTIMIZE")
+
+from tools import build_cb07 as cb
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "dist" / "l0-player"
+VERSION = "2.0.0-rc.1"
+MAIN, ENGINE = cb.MAIN, cb.CB
+ORIGINAL = "1a7d27e2297ce00ce586fe4876a4e16b23a692e5fdad096fe12465416c47965b"
+PUBLIC = "39ae5c6499bdfbb690587a033cc3b86633c7cd614bf1b28e94a6c77e873ee806"
+TEMPLATE = "44022e1a0596ecafa4c260e2d2d70cf729f92c7a97fb47d3f66733cf80f594a9"
+CATALOG = "d32c4c19e8fa09136019ea7a59bf7bfff1ccf28bc0cb50e92fed791c831391f3"
+NATIVE = "tools/wp03_ascendance_115.lua"
+NATIVE_SHA = "c87d311f7dcfcfa4d70410966e438c1ee197522036eb904d245d6785297079be"
+MODULES = (
+    "core/native", "core/d2d_guard", "core/hotkey", "core/config",
+    "player/profiles", "player/session", "core/motion_banks", "core/vfx_sfx",
+    "core/diagnostics", "core/combat_rules", "core/presentation", "core/weapon_host",
+    "core/boost_audio", "core/command_result", "core/input", "core/dodge_delay",
+    "core/motion_player", "boost/state", "combat/damage", "combat/offset",
+    "ui/locales", "ui/catalog115", "player/surface", "player/hud", "ui/menu",
+    "native2/gauntlet_animation", "native2/bracer_model", "player/animation",
+    "boost/wp09_fx115", "player/wp10_draw", NATIVE, "weapons/wp09_charge_blade",
+    "weapons/wp10_insect_glaive", "lifecycle",
+)
+# The private catalog references GUI025000 in the original 1.15 PAK.
+# Neither a loose common GUI nor any historical gauntlet prefab is needed.
+RESOURCES = (
+    "natives/stm/l0_bracer115/wb_boost/hud/wb14_hud_gui025000.pfb.18",
+    "natives/stm/wb_boost/catalog/hud.user.3",
+    "natives/stm/wb_boost/wp10/wb10_ex.motbank.4",
+    "natives/stm/wb_boost/wp10/wb10_ex.motlist.992",
+)
+FOLDERS = (
+    "natives/stm/cb_boost/", "natives/stm/sound/wwise/cb_", "natives/stm/sound/wwise/wb14_",
+    "natives/stm/wb_boost/sound/", "reframework/fonts/ChargeBladeUI-",
+    "reframework/fonts/WB14UI-", "reframework/images/WB14_HUD_CB/",
+)
+
+
+def source(name):
+    file = ROOT / NATIVE if name == NATIVE else ROOT / "src" / (name + ".lua")
+    return file.read_text("utf8")
+
+
+def host():
+    if cb.sha(source(NATIVE).encode("utf8")) != NATIVE_SHA:
+        raise ValueError("The read-only Ascendance 1.15 adapter has changed")
+    chunks = ["local PLAYER_VERSION=" + json.dumps(VERSION), source("player/header"),
+              "local function initialize_runtime()"]
+    for name in MODULES:
+        body = source(name)
+        if name == "core/config":
+            # Register before the first load. A legacy schema migration can
+            # immediately persist defaults, before any input module runs.
+            body = cb.edit(body, [("        dodge_delay_scope=1,",
+                                  "        dodge_delay_scope=1,player_dodge_scope=3,")])
+        if name == "native2/bracer_model":
+            anchor = "    function api.sync(now,s)"
+            body = cb.edit(body, [(anchor, source("player/mount") + anchor)])
+        if name == "native2/gauntlet_animation":
+            anchor = "    function api.select(id)"
+            body = cb.edit(body, [(anchor, source("player/rebind") + anchor)])
+        if name == "core/boost_audio":
+            start, end = body.index("        pursuit={user="), body.index("        gauntlet={")
+            body = body[:start] + body[end:]
+        if name == "ui/locales":
+            body = cb.edit(body, [
+                ("Use Native GUI025000 Boost HUD (Auto-Fallback)", "Show GUI025000 Boost HUD"),
+                ("启用原生 GUI025000 增幅 HUD（失败自动回退）", "显示 GUI025000 增幅 HUD"),
+                ("Enable Test new audio (select banks below)", "Enable WB14 audio"),
+                ("启用新音效测试（下方选择音库）", "启用 WB14 音效"),
+                ("增幅开关: %s / 手柄 %s", "发动或重开增幅  %s / 手柄 %s"),
+                ("Beta Space / Dodge Chord Delay", "Dodge delay"),
+                ("Beta 空格延迟判定（防组合招按晚误翻滚）", "闪避延迟"),
+            ])
+        chunks.append(body)
+    chunks.extend(("end", source("core/bootstrap"), "initialize_bootstrap(mod,initialize_runtime)", "return mod", ""))
+    text = "\n".join(chunks)
+    assert text.count(source(NATIVE)) == 1
+    assert text.count('call("instantiate(via.vec3)"') == 1
+    for forbidden in ("wp03_engine", "wp03_long_sword", "ls_boost/", "wb14_gauntlet.pfb", "WB14_HUD/",
+                      'create_instance("via.Prefab")', "mod.arm115", "set_ParentJoint"):
+        assert forbidden not in text, forbidden
+    return text.encode("utf8")
+
+
+def guard_collections(text):
+    """Only positional reads in the pinned wp09 source. Dictionary keys are not slots."""
+    for receivers, pattern, kind, expected in (
+        ("values|lists|players|rows|list|providers|elements|external|ranges|data",
+         r"""call\(["']get_Item["'],(\w+)\)""", "get_Count", 23),
+        ("list|banks|offsets", r"get_element\((\w+)\)", "get_Length", 13),
+        ("raw|keys|values", r"get_element\((\w+)\)", "get_size", 6),
+    ):
+        text, n = re.subn(r"\b(" + receivers + "):" + pattern,
+                          r'mod.wb14.checked_item(\1,\2,"' + kind + '")', text)
+        assert n == expected, (kind, n)
+    assert ":get_element(" not in text
+    remaining = re.findall(r"""(\w+):call\(["']get_Item["'],([^)]+)\)""", text)
+    assert remaining == [("map", "10"), ("requests", "e.id"), ("requests", "e.id"), ("r", "a.id")]
+    return text
+
+
+def charge_blade(data):
+    """Start at the pinned CB07 bytes. Preserve all combat and payment sites."""
+    assert cb.sha(data) == cb.AFTER[ENGINE]
+    old = data.decode().replace("\r\n", "\n")
+
+    def section(a, b):
+        pos = old.index(a)
+        return old[pos:old.index(b, pos)]
+
+    new = cb.edit(old, [
+        ("mod.wb14=_G.WB14_HOST\n",
+         "mod.wb14=_G.WB14_HOST\n"
+         'assert(mod.wb14 and mod.wb14.checked_layer and mod.wb14.checked_item and mod.wb14.VERSION=="'
+         + VERSION + '","WB14 L0 player mismatch")\n'
+         "mod.player_version=mod.wb14.VERSION\n"),
+        # Keep the energy dial and phials. Remove even the inactive old main
+        # gauge and its sprite loader, including during editing and warmup.
+        (section('        for _,name in ipairs({"frame","core_cool"', "        hud.loading={files=files,bank={},fonts={}}"),
+         '        for _,name in ipairs({"energy_frame","energy_rim","energy_ready"})do load(name)end\n'
+         "        for _,colour in ipairs(colours)do for i=1,64 do load(names.energy[colour][i])end end\n"
+         "        for _,name in ipairs(fx.energy_exit)do load(name)end\n"),
+        ('    local PREFIX="WB14_HUD/"\n    local CB_PREFIX="WB14_HUD_CB/"', '    local CB_PREFIX="WB14_HUD_CB/"'),
+        ('                local dir=(name:sub(1,7)=="energy_" or name:sub(1,14)=="fx_energy_exit") and CB_PREFIX or PREFIX',
+         '                local dir=CB_PREFIX'),
+        (section("            local main=mod.wb14.presentation.cb_main(", '            hud.phials.draw(v,p,hud.editing("phials"))'),
+         "            motion.hide() -- the host owns the only main gauge\n"),
+        ('        local n=count(m);local part,previous_path',
+         '        assert(mod.wb14.live(m) and mod.wb14.checked_layer(m,0),"Missing motion layer")\n'
+         '        local n=count(m);local part,previous_path'),
+        ('            local d=m:call("getDynamicMotionBank",slot);local previous=resource_path(d)',
+         '            assert(count(m)==n,"Changed bank list")\n'
+         '            local d=m:call("getDynamicMotionBank",slot);local previous=mod.wb14.live(d) and resource_path(d)'),
+        ('            m:call("setDynamicMotionBankCount",n+1);m:call("setDynamicMotionBank",n,d)',
+         '            assert(count(m)==n,"Changed bank capacity")\n'
+         '            m:call("setDynamicMotionBankCount",n+1)\n'
+         '            assert(count(m)==n+1,"Bank allocation refused")\n'
+         '            m:call("setDynamicMotionBank",n,d)'),
+        ('    function banks.detach(p)\n        local n=count(p.motion)',
+         '    function banks.detach(p)\n'
+         '        if not mod.wb14.live(p.motion) or not mod.wb14.live(p.dynamic) then return end\n'
+         '        local n=count(p.motion)'),
+        ('            if mod.same(p.motion:call("getDynamicMotionBank",slot),p.dynamic)then',
+         '            if count(p.motion)~=n then return end\n'
+         '            if mod.same(p.motion:call("getDynamicMotionBank",slot),p.dynamic)then'),
+    ])
+    new, n = re.subn(r"""(mod\.cache\.motion|motion|m):call\(["']getLayer["'],(0|3|slot)\)""",
+                     r"mod.wb14.checked_layer(\1,\2)", new)
+    assert n == 25 and not re.search(r"""call\(["']getLayer["']""", new)
+    new = guard_collections(new)
+    for token in ("boost.policy.pay(", "boost.pay(", "changeActionRequest", "sdk.hook",
+                  "set_native_field(", "changeMotion(", "bracer_fx.ignite(", "bracer_fx.post("):
+        assert old.count(token) == new.count(token), token
+    assert "WB14_HUD/" not in new
+    return new.replace("\n", "\r\n").encode("utf8")
+
+
+def original_files(path):
+    if path.stat().st_size != 43368907:
+        raise ValueError("Expected the original Ascendance Long Sword 1.15 FMM archive")
+    data = path.read_bytes()
+    if cb.sha(data) != ORIGINAL:
+        raise ValueError("Ascendance 1.15 SHA-256 mismatch")
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        locked = {p.removeprefix("Ascendance Long Sword/"): cb.sha(z.read(p))
+                  for p in z.namelist() if not p.endswith("/")}
+    assert len(locked) == 32 and sum(p.endswith(".json") for p in locked) == 24
+    return locked
+
+
+def catalog(template):
+    if template.stat().st_size != 6208:
+        raise ValueError("Expected the original 1.15-compatible wp00_eua.user.3 template")
+    blob = template.read_bytes()
+    if cb.sha(blob) != TEMPLATE:
+        raise ValueError("Retail catalog template SHA-256 mismatch")
+    old = "Art/VFX/EffectProvider/Weapon/it00/epvr_it00.pfb".encode("utf-16le")
+    new = RESOURCES[0].removeprefix("natives/stm/").removesuffix(".18").encode("utf-16le")
+    assert len(old) == len(new) and blob.count(old) == 2
+    result = blob.replace(old, new)
+    assert cb.sha(result) == CATALOG
+    return result
+
+
+def public_engine(blob):
+    # Only the CB controller preset differs between these two donor engines.
+    src = blob.decode().replace("\r\n", "\n")
+    result = cb.edit(src, [
+        ("lb~=nil and on(pad,lb),on(pad,primary),on(pad,secondary))",
+         'lb~=nil and on(pad,lb),on(pad,primary),on(pad,secondary),"wp09")'),
+        ('        if preset==3 then return {"-"} end\n        local id=kind..":"',
+         '        if preset==3 then return {"-"} end\n        if preset==4 then return {"Custom"} end\n        local id=kind..":"'),
+    ]).replace("\n", "\r\n").encode()
+    assert cb.sha(result) == cb.ENGINE_SHA
+    return result
+
+
+def inputs(donor, original=None):
+    # Verify the complete donor *before* inspecting a name or inflating data.
+    # No third-party script is executed. The host comes entirely from source.
+    expected = {60568158: cb.HUD_SHA, 40141587: PUBLIC}.get(donor.stat().st_size)
+    if not expected:
+        raise ValueError("Expected a verified HUD02 or v1.2.2-test ZIP")
+    data = donor.read_bytes()
+    if cb.sha(data) != expected:
+        raise ValueError("Resource donor SHA-256 mismatch")
+    locked = original_files(original) if original else None
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        names = z.namelist()
+        assert len(names) == len(set(p.casefold() for p in names))
+        if expected == cb.HUD_SHA and locked:
+            assert all(cb.sha(z.read(p)) == digest for p, digest in locked.items())
+        selected = sorted(p for p in names if p in RESOURCES or p.startswith(FOLDERS))
+        assert all(p.startswith(("natives/stm/", "reframework/")) and ".." not in p for p in selected)
+        files = {p: z.read(p) for p in selected}
+        baseline_engine = z.read(ENGINE)
+        if expected == PUBLIC:
+            baseline_engine = public_engine(baseline_engine)
+            files[RESOURCES[0]] = z.read(RESOURCES[0].replace("l0_bracer115/", ""))
+            assert len(files) == 242 and RESOURCES[1] not in files
+    assert not locked or not (set(files) | {MAIN, ENGINE, RESOURCES[1]}).intersection(locked)
+    # Reproduce the complete CB07 engine chain without consulting the old host.
+    assert cb.sha(baseline_engine) == cb.ENGINE_SHA
+    driver = cb.add_driver(baseline_engine)
+    assert cb.sha(driver) == cb.DRIVER_PAIR[ENGINE]
+    ref = cb.remove_duplicate_fx(driver)
+    assert cb.sha(ref) == cb.CB06[ENGINE]
+    engine = cb.wire_effects(cb.add_gesture(ref))
+    scripts = {MAIN: host(), ENGINE: charge_blade(engine)}
+    return files, scripts, expected
+
+
+def assemble(donor, original=None, template=None):
+    files, scripts, expected = inputs(donor, original)
+    if expected == PUBLIC and not template:
+        raise ValueError("The public build requires --hud-template wp00_eua.user.3")
+    if template:
+        files[RESOURCES[1]] = catalog(template)
+    assert len(files) == 243 and set(RESOURCES).issubset(files)
+    assert cb.sha(files[RESOURCES[1]]) == CATALOG
+    files.update(scripts)
+    assert not any(p.lower().endswith((".dll", ".pak", ".json", ".toml", ".exe")) for p in files)
+    files["modinfo.ini"] = (f"name=WB14 L0 Player\nversion={VERSION}\nauthor=WB14 contributors\n"
+                            "description=Charge Blade and Insect Glaive. Requires the original Ascendance Long Sword 1.15, REFramework and D2D.\n").encode()
+    return files, scripts
+
+
+def archive(files):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for p, blob in sorted(files.items()):
+            info = zipfile.ZipInfo(p, (2026, 12, 17, 0, 0, 0))
+            info.create_system = 0
+            z.writestr(info, blob, compress_type=zipfile.ZIP_DEFLATED)
+    data = buf.getvalue()
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        assert z.namelist() == sorted(files) and all(z.read(k) == v for k, v in files.items())
+    return data
+
+
+def make(path, original=None, out=OUT, template=None):
+    files, scripts = assemble(path, original, template)
+    packages = {f"WB14-L0-{VERSION}.zip": archive(files),
+                f"WB14-L0-{VERSION}-HUD02-update.zip": archive(scripts)}
+    hashes = cb.hashes(packages)
+    folder = out / next(iter(hashes.values()))[:12]
+    folder.mkdir(exist_ok=True, parents=True)
+    manifest = dict(version=VERSION, compatible_donors=[cb.HUD_SHA, PUBLIC], required_ascendance=ORIGINAL,
+                    packages=hashes, before=cb.BEFORE, after=cb.hashes(scripts), files=cb.hashes(files))
+    packages["manifest.json"] = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
+    for name, blob in packages.items():
+        target = folder / name
+        if not target.exists():
+            with target.open("xb") as f:
+                f.write(blob)
+        if target.read_bytes() != blob:
+            raise FileExistsError(f"Conflicting output at {target}")
+    return folder

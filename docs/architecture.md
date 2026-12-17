@@ -1,6 +1,6 @@
 # 荒野全 14 武器「增幅护腕」Mod 总体检查与底层架构蓝图
 
-> 历史资料，保留当时的验证范围。当前开发和验收请参阅 [L0 观察 SDK](L0_ALPHA.md) 与 [盾斧兼容候选](CB07.md)。
+> 历史资料，保留当时的验证范围。当前开发和验收请参阅 [L0 玩家版](L0_PLAYER.md)、[L0 观察 SDK](L0_ALPHA.md) 与 [盾斧兼容候选](CB07.md)。
 
 > **更新日期**：2026-12-14  
 > **基准参考**：`LongSwordBoost v2.0.9`（[mhwilds_long_sword_boost.lua](file:///E:/SteamLibrary/steamapps/common/MonsterHunterWilds/reframework/autorun/mhwilds_long_sword_boost.lua)，17,319 行 / 86 模块）+ 只读资料库 `MHWA Material` + 已转换的 14 武器 Beta 动作表（[all_weapons_catalog.tsv](file:///D:/工程/Wild%20Mods/增幅护腕/phase2/all_weapons/all_weapons_catalog.tsv)，626 槽）。

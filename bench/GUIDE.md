@@ -2,14 +2,14 @@
 
 ## 1. 选对基线
 
-查看 [武器登记](../docs/registry/weapons.csv) 和现有 Issue，先核对本地猎人的 `get_WeaponType()`。SDK 分支合入主线前，从上游 `feat/l0-native-v2` 派生功能分支并向该分支提 Draft。合入主线后使用包含相同 SDK 的最新 main。使用当前检出的工具，旧 bench 分支的生成器会走 SDK 1.x。
+查看 [武器登记](../docs/registry/weapons.csv) 和现有 Issue，先核对本地猎人的 `get_WeaponType()`。从上游最新 `main` 派生功能分支并向 `main` 提交草稿 PR。使用当前检出的工具，旧 bench 分支的生成器会走 SDK 1.x。
 
 在自己的 Fork 中设置好 upstream 后执行以下示例。将 wp00 和 sample 替换为已核实的编号及英文短名。已有模块直接修改，勿再次生成。
 
 ```powershell
 git status -sb
-git fetch upstream feat/l0-native-v2
-git switch -c feat/wp00-sample upstream/feat/l0-native-v2
+git fetch upstream main
+git switch -c feat/wp00-sample upstream/main
 git log -1 --oneline
 python -B bench/wb.py demo
 ```
@@ -51,6 +51,8 @@ python -B build.py --l0
 - 构建结果为 `dist/WB14-L0-2.0.0-alpha.2.zip`，只有 modinfo 和统一观察脚本，不需要旧包素材。勿使用旧独立武器构建命令验证新增插件。已有武器兼容测试见 [EXISTING](EXISTING.md)。
 
 `check_cb07.py` 是现有盾斧的独立模拟，无需 HUD02 原包。新增二代观察器不能依赖盾斧引擎、兼容包或它的动作与特效回调。
+
+维护已接入的三把武器时，另读[玩家版说明](../docs/L0_PLAYER.md)。`tests/check_player.py` 验证 G、Z、闪避选项、界面和切换。新观察模块不会自动进入玩家版。
 
 ## 4. 提交和验收
 

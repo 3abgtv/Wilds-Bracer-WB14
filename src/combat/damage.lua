@@ -3,22 +3,32 @@ do
 local initialize=(function()
 -- Shared safe attack parameter cloning & Boost modifier pipeline (never mutates original cAttackParamPl).
 return function(mod)
-    local d={installed=false,copies={},pending={},hits=0,modified=0}
-    local recent,cursor={},0
+    local d={installed=false,hits=0,modified=0}
+    -- Managed copies are session-local. Never include their references in
+    -- the diagnostic JSON, even if a hit is being prepared during a switch.
+    local copies,recent,cursor={},{},0
     mod.damage=d
     mod.stats.damage=d
+    function d.release()
+        copies,recent,cursor={},{},0
+    end
+    local function live(o) return o and (not mod.live or mod.live(o)) end
+    local function current(h)
+        if mod.owns_glaive then return h and mod.owns_glaive(h) end
+        return h and mod.same(h,mod.cache.hunter)
+    end
 
     local function shallow_clone_attack(src)
         if not src then return nil end
         -- Preserve inherited fields including native impact feedback, without
         -- enumerating and rewriting every attack field on every contact.
         local ok,owned=pcall(function() return src:call("MemberwiseClone()") end)
-        if ok and owned and not mod.same(src,owned) then
+        if ok and live(owned) and not mod.same(src,owned) then
             d.native_clones=(d.native_clones or 0)+1
             return owned:add_ref()
         end
         local okI,copy=pcall(function() return sdk.create_instance("app.cAttackParamPl") end)
-        if not (okI and copy) then return nil end
+        if not (okI and live(copy)) then return nil end
         pcall(function() copy:call(".ctor") end)
         local td=sdk.find_type_definition("app.cAttackParamPl")
         if td then
@@ -34,8 +44,8 @@ return function(mod)
     end
 
     function d.restore_if_cloned(hit,atk)
-        local prev=atk and d.copies[mod.address(atk)]
-        if prev and mod.same(prev.copy,atk) then
+        local prev=atk and copies[mod.address(atk)]
+        if prev and live(prev.copy) and live(prev.source) and mod.same(prev.copy,atk) then
             pcall(function() hit:set_field("<AttackData>k__BackingField",prev.source) end)
             pcall(function()
                 if mod.same(hit:get_field("<DamageAttackData>k__BackingField"),atk) then
@@ -57,9 +67,9 @@ return function(mod)
                 if not mod.alive or not mod.cfg.enabled then return end
                 local h=sdk.to_managed_object(args[2])
                 local hit=sdk.to_managed_object(args[3])
-                if not (h and hit and mod.same(h,mod.cache.hunter)) then return end
+                if not (current(h) and live(hit)) then return end
                 local okA,atk=pcall(function() return hit:get_field("<AttackData>k__BackingField") end)
-                if not (okA and atk) then return end
+                if not (okA and live(atk) and current(h)) then return end
                 atk=d.restore_if_cloned(hit,atk)
                 local plugin=mod.active_plugin
                 if not plugin or plugin.hosted then return end
@@ -69,11 +79,11 @@ return function(mod)
                     local okP,res=pcall(plugin.get_damage_mod,mod,hit,atk,boosted)
                     if okP then pmod=res end
                 end
-                if not (boosted or pmod) then return end
+                if not (boosted or pmod) or not (current(h) and live(atk)) then return end
                 local mvScale=pmod and pmod.mv_scale or 1
                 if mvScale==1 and not (pmod and pmod.hitstop_map) then return end
                 local copy=shallow_clone_attack(atk)
-                if not copy then return end
+                if not (live(copy) and live(atk) and live(hit) and current(h)) then return end
                 local okM,baseAtk=pcall(function() return atk:get_field("_Attack") end)
                 if okM and mod.valid(baseAtk) then
                     pcall(function() copy:set_field("_Attack",mod.rules.physical(baseAtk,mvScale)) end)
@@ -100,7 +110,11 @@ return function(mod)
                 end
                 local primary,secondary="<AttackData>k__BackingField","<DamageAttackData>k__BackingField"
                 local same=false
-                pcall(function() same=mod.same(hit:get_field(secondary),atk) end)
+                pcall(function()
+                    local other=hit:get_field(secondary)
+                    same=live(other) and mod.same(other,atk)
+                end)
+                if not (current(h) and live(hit) and live(copy) and live(atk)) then return end
                 local wrote=pcall(function()
                     hit:set_field(primary,copy)
                     if same then hit:set_field(secondary,copy) end
@@ -117,10 +131,10 @@ return function(mod)
                 end
                 cursor=cursor%128+1
                 local old=recent[cursor]
-                if old and d.copies[old.addr]==old then d.copies[old.addr]=nil end
-                local record={addr=mod.address(copy),copy=copy,source=atk,hunter=h}
+                if old and copies[old.addr]==old then copies[old.addr]=nil end
+                local record={addr=mod.address(copy),copy=copy,source=atk}
                 recent[cursor]=record
-                d.copies[record.addr]=record
+                copies[record.addr]=record
                 d.modified=d.modified+1
                 st.wb14_dmg={hit=hit,copy=copy,source=atk}
             end,function(ret)
@@ -136,12 +150,13 @@ return function(mod)
                 if not mod.alive or not mod.cfg.enabled then return end
                 local h=sdk.to_managed_object(args[2])
                 local hit=sdk.to_managed_object(args[3])
-                if not (h and hit and mod.same(h,mod.cache.hunter)) then return end
+                if not (current(h) and live(hit)) then return end
                 local plugin=mod.active_plugin
                 if mod.diag.enabled and plugin then pcall(mod.diag.hit,hit) end
                 if not plugin or plugin.hosted then return end
-                d.hits=d.hits+1
                 local act=mod.current_action(h)
+                if not current(h) then return end
+                d.hits=d.hits+1
                 if mod.boost then mod.boost.record_hit(act) end
                 local plugin=mod.active_plugin
                 if plugin and plugin.on_attack_hit then
@@ -155,11 +170,17 @@ return function(mod)
             sdk.hook(mCond,function(args)
                 local st=thread.get_hook_storage()
                 local plugin=mod.active_plugin
-                st.wb14_cond=(mod.alive and mod.cfg.enabled and mod.cfg.boost_status~=false and (plugin and not plugin.hosted) and mod.boost and mod.boost.is_active()) or false
+                st.wb14_cond=nil
+                if mod.alive and mod.cfg.enabled and mod.cfg.boost_status~=false and plugin and not plugin.hosted
+                    and mod.boost and mod.boost.is_active() and current(mod.cache.hunter) then
+                    st.wb14_cond=mod.command_result.scope()
+                end
             end,function(ret)
                 local st=thread.get_hook_storage()
-                if st.wb14_cond then
-                    st.wb14_cond=false
+                local scope=st.wb14_cond
+                st.wb14_cond=nil
+                if scope and scope==mod.command_result.scope() and mod.cfg.boost_status~=false
+                    and current(mod.cache.hunter) and mod.boost.is_active() then
                     return sdk.to_ptr(1)
                 end
                 return ret
