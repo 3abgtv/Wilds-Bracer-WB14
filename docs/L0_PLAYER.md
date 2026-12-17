@@ -31,6 +31,10 @@ F9 中的“启用 WB14 音效”和“护腕与招式音效”控制声音，�
 
 需要匹配当前游戏的 REFramework、完整的 Ascendance Long Sword 1.15 和对应的松散资源加载环境。安装 REFramework D2D 可显示数字以及盾斧专属覆盖层。主量表由 GUI025000 绘制，D2D 不可用时也会尝试显示。L0 包不附带原作者 DLL、PAK、配置或游戏本体。
 
+**Windows 助手安装**　[下载含同版玩家包的安装与卸载助手](https://github.com/OranImp/Wilds-Bracer-WB14/releases/download/v2.0.0-rc.3/WB14-Setup-2.0.0-rc.3-win-x64.zip)。退出游戏后解压运行，可手填目录、浏览或使用 Steam 自动识别。核对检查结果后按需修复，确认前只预览。原作者 1.15 请从[视频说明](https://www.bilibili.com/video/BV12hUAzbEvK/)获取。卸载和错误恢复见[助手说明](INSTALLER.md)。助手和下列手动安装方式选一种。
+
+### 手动安装与恢复
+
 1. 退出游戏，备份现有 WB14 文件、个人配置和模组管理器状态。先在副本上确认能恢复。使用单人环境，保持完整 1.15。不要叠装其他 WB14 入口、独立武器包或 [观察 SDK](L0_SDK.md)。
 2. 在干净环境中使用 `WB14-L0-2.0.0-rc.3.zip`。按包内目录安装 `natives` 与 `reframework`。`modinfo.ini` 只给模组管理器使用。核对同目录的 `manifest.json`。遇到同名第三方文件先停止并核对归属。
 3. 仅当现有环境与指定 HUD02 基线完全一致时，才使用 `WB14-L0-2.0.0-rc.3-HUD02-update.zip`。比对 `before`，备份并成对替换 `reframework/autorun/wb14_all_weapons_boost.lua` 与 `reframework/autorun/wb14/wp09_engine.lua`，再核对 `after`。完整包和差异包二选一。不能把差异包直接覆盖 rc.1、rc.2、CB07 或其他实验版。
