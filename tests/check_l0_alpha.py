@@ -1,0 +1,46 @@
+"""Exercise the exact public L0 package without game assets or hosted engines."""
+import sys
+import tempfile
+from pathlib import Path
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from bench.existing import literals, runtime, lua51, lua54
+import build
+
+
+def run():
+    if not __debug__:
+        raise SystemExit("Checks require Python without -O")
+    entry = "reframework/autorun/wb14_l0_native2.lua"
+    with tempfile.TemporaryDirectory() as temp:
+        target = build.build_l0(Path(temp))
+        package = target.read_bytes()
+        assert package == build.build_l0(Path(temp)).read_bytes()
+        with ZipFile(target) as z:
+            assert z.namelist() == ["modinfo.ini", entry]
+            assert f"version={build.L0_VERSION}\n" in z.read("modinfo.ini").decode()
+            main = z.read(entry).decode()
+    assert all(name not in main for name in ("wp03_engine", "wp09_engine", "instantiate(",
+               "changeMotion(", "changeActionRequest", "set_field(", "create_resource(", "d2d."))
+    assert "GUI025000" in main
+    mocks = literals(ROOT / "test_wb14.py", {"MOCK_HEADER", "TESTS"})
+    tick, marker, _ = mocks["TESTS"].partition("-- 1. Bootstrap")
+    assert marker and mocks["MOCK_HEADER"].count("local wpType=10") == 1
+    fixture = (ROOT / "tests/l0_observer.lua").read_text("utf8")
+    cases = (ROOT / "tests/native2.lua").read_text("utf8")
+    for lib in (lua51, lua54):
+        for first in (3, 9, 10):
+            rt = runtime(lib)
+            header = mocks["MOCK_HEADER"].replace("local wpType=10", f"local wpType={first}")
+            rt.execute("\n".join([header, "local mod=(function()", main, "end)()", tick, fixture,
+                                  cases, "resetCb();tick(2);assert(not mod.alive and not mod.stats.ready)",
+                                  "assert(not mod.stats.native2.latest and mod.stats.errors==0)"]),
+                       name="@l0_alpha.lua")
+            print("PASS", rt.lua_implementation, "initial weapon", first)
+    print("WB14 L0", build.L0_VERSION, build.sha256(package))
+
+
+if __name__ == "__main__":
+    run()

@@ -9,6 +9,7 @@ CHECKS = r"""
 local paused=false
 function pmObj:get_field(k) return k=="_IsCurrentFramePause" and paused end
 tick(30,.1)
+if excludeHostedLS then assert(not mod.weapons[3]) end
 assert(mod.cfg.boost_status==false and mod.cfg.dodge_delay_ms==35)
 local load=json.load_file
 json.load_file=function() return {boost_status=true,dodge_delay_ms=60} end
@@ -134,7 +135,8 @@ if wpType==10 then
     end
     curActionShort="cIdle"
 end
-for _,w in ipairs({wpType==10 and 3 or 10,3,9,10}) do
+local swaps=excludeHostedLS and {wpType==10 and 9 or 10,9,10} or {wpType==10 and 3 or 10,3,9,10}
+for _,w in ipairs(swaps) do
     wpType=w;tick(3,.05)
     local q=mod.active_plugin
     local a=q.hosted and q.engine.boost.state or b.state

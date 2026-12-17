@@ -1,6 +1,7 @@
 """Dual-target Fluffy builder for Wilds Bracer 14-weapon Boost framework (WB14).
 
 Supports:
+  python build.py --l0            -> independent native L0 observation package
   python build.py --weapon wp10   -> WB14-Wp10-InsectGlaive-Fluffy.zip
   python build.py --all           -> WB14-AllWeapons-Fluffy.zip
   python build.py                 -> builds every registered standalone and all
@@ -25,6 +26,7 @@ FONTS_DIR = ASSETS_DIR / "fonts"
 NATIVE_SHARED_DIR = ASSETS_DIR / "native_shared"
 
 VERSION = "1.2.2"
+L0_VERSION = "2.0.0-alpha.1"
 SDK_VERSION = "1.0.0"
 
 
@@ -290,11 +292,48 @@ def build_target(weapon: str | None = None, build_all: bool = False, build_all_s
     return manifest
 
 
+def build_l0(out: Path) -> Path:
+    """Build only the observer. No weapon engines, legacy HUD or private assets."""
+    modules = (
+        "core/native.lua", "core/hotkey.lua", "core/config.lua", "core/player.lua",
+        "core/command_result.lua", "core/input.lua", "ui/locales.lua",
+        "native2/host.lua", "../tools/wp03_ascendance_115.lua",
+        "native2/ability.lua", "native2/gauntlet_animation.lua",
+        "native2/registration.lua", "native2/lifecycle.lua",
+    )
+    parts = [
+        f"-- WB14 L0 {L0_VERSION} (observation only)",
+        "if _G.WildsBracer_L0Native2 then return _G.WildsBracer_L0Native2 end",
+        "local mod={GLOBAL_KEY='WildsBracer_L0Native2',",
+        f"    VERSION='{L0_VERSION}',SDK_VERSION='{SDK_VERSION}',",
+        "    CONFIG_FILE='wb14_l0_native2_config.json',STATUS_FILE='wb14_l0_native2_status.json'}",
+        "local function initialize_runtime()",
+    ]
+    parts.extend((SRC_DIR / name).read_text("utf8") for name in modules)
+    parts.extend(("end", (SRC_DIR / "core/bootstrap.lua").read_text("utf8"),
+                  "initialize_bootstrap(mod,initialize_runtime)", "return mod", ""))
+    out.mkdir(exist_ok=True, parents=True)
+    target = out / f"WB14-L0-{L0_VERSION}.zip"
+    info = (f"name=WB14 L0 (developer observer)\nversion={L0_VERSION}\nauthor=WB14 contributors\n"
+            "description=Native diagnostics only. Do not combine with other WB14 packages.\n")
+    with zipfile.ZipFile(target, "w") as archive:
+        archive.writestr(zipfile.ZipInfo("modinfo.ini"), info)
+        archive.writestr(zipfile.ZipInfo("reframework/autorun/wb14_l0_native2.lua"), "\n".join(parts))
+    return target
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--l0", action="store_true", help="Build the L0 native observer only")
     ap.add_argument("--weapon", help="Build standalone package for a specific weapon key (e.g. wp10)")
     ap.add_argument("--all", action="store_true", help="Build unified All-Weapons bundle")
     args = ap.parse_args()
+    if args.l0:
+        if args.weapon or args.all:
+            ap.error("--l0 is a standalone target")
+        target = build_l0(DIST_DIR)
+        print(f"BUILT {target.name} sha256={sha256(target.read_bytes())}")
+        return
     if not args.weapon and not args.all:
         res = build_target(None, True, True)
     else:

@@ -1,4 +1,10 @@
-# WB14 1.2.2 测试版
+# WB14 L0 2.0.0-alpha.1
+
+本分支提供独立的 L0 原生状态观察包。用 `python -B build.py --l0` 构建，用 `python -B tests/check_l0_alpha.py` 离线验证。详见 [alpha 开发说明](docs/L0_ALPHA.md)。
+
+完整太刀由 Ascendance 1.15 自行驱动。新包只读取原生状态和新版 GUI025000，尚未验证跨武器原生激活及通用护腕接管。请勿与其他 WB14 脚本叠装。下方 1.2.2 文件仅供查阅历史版本，不用于验证本分支的太刀。
+
+## WB14 1.2.2 测试版
 
 [MIT License](LICENSE) · [适用范围](CONTRIBUTING.md#开源许可)
 

@@ -232,7 +232,8 @@ if __name__=="__main__":
     op.add_parser("audit")
     op.add_parser("claims")
     p=op.add_parser("pack")
-    p.add_argument("key",choices=[*build.WEAPON_REGISTRY,"all"])
+    p.add_argument("key",choices=[*build.WEAPON_REGISTRY,"all","l0"],
+                   help="l0 builds regression packages for all weapons except hosted wp03")
     p.add_argument("release",type=Path)
     p.add_argument("--generated",action="store_true")
     p.add_argument("--ci",action="store_true")
@@ -254,6 +255,8 @@ if __name__=="__main__":
             if args.query.casefold() in " ".join(row.values()).casefold():
                 print(" | ".join(row.values()))
     else:
-        for k in (build.WEAPON_REGISTRY if args.key=="all" else [args.key]):
+        for k in (build.WEAPON_REGISTRY if args.key in ("all","l0") else [args.key]):
+            if args.key=="l0" and k=="wp03":
+                continue
             if args.ci: ci_pack(k,args.release)
             else: pack(k,args.release,args.generated)

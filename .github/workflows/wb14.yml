@@ -23,14 +23,16 @@ jobs:
           python -m pip install --only-binary=:all: -r bench/requirements.txt
       - name: Check SDK, claims, resources and new plugins
         run: python -B bench/kit.py audit
-      - name: Test existing weapons and generator
-        run: python -B bench/wb.py existing
+      - name: Test native L0 and 1.15 observer without hosted Long Sword
+        run: |
+          python -B tests/check_l0_alpha.py
+          python -B bench/wb.py existing l0
       - name: Fetch pinned public baseline
         run: |
           curl --fail --location --retry 3 --max-time 150 -o "$RUNNER_TEMP/base.zip" https://github.com/OranImp/Wilds-Bracer-WB14/releases/download/v1.2.2-test/WB14-AllWeapons-Fluffy.zip
           echo "39ae5c6499bdfbb690587a033cc3b86633c7cd614bf1b28e94a6c77e873ee806  $RUNNER_TEMP/base.zip" | sha256sum -c -
       - name: Test hosted modules and standalone Fluffy builds
         run: |
-          python -B bench/selftest.py "$RUNNER_TEMP/base.zip"
-          python -B bench/wb.py existing --release "$RUNNER_TEMP/base.zip"
-          python -B bench/kit.py pack all "$RUNNER_TEMP/base.zip" --ci
+          python -B bench/selftest.py "$RUNNER_TEMP/base.zip" --l0
+          python -B bench/wb.py existing l0 --release "$RUNNER_TEMP/base.zip"
+          python -B bench/kit.py pack l0 "$RUNNER_TEMP/base.zip" --ci

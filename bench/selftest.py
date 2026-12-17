@@ -1,4 +1,5 @@
 """Exercise generation on a temporary source-only copy, including rejection paths."""
+import argparse
 import shutil
 import subprocess
 import sys
@@ -7,9 +8,15 @@ from pathlib import Path
 
 tool = Path(__file__).resolve().with_name("wb.py")
 root = Path.cwd()
+parser = argparse.ArgumentParser()
+parser.add_argument("release", nargs="?", type=Path)
+parser.add_argument("--l0", action="store_true", help="Exclude the hosted Long Sword from regression")
+options = parser.parse_args()
 
 
 def run(*args, rejected=None):
+    if options.l0 and args[0]=="existing":
+        args = ("existing","l0",*args[1:])
     result = subprocess.run([sys.executable, "-X", "utf8", "-B", str(tool), *args], cwd=work,
                             capture_output=True, encoding="utf8")
     if rejected is None and result.returncode == 0:
@@ -30,9 +37,9 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copyfile(root/"tools"/name,work/"tools"/name)
     run("demo")
     run("existing")
-    if len(sys.argv)>1:
-        release = str(Path(sys.argv[1]).resolve())
-        for hosted in ("wp03","wp09"):
+    if options.release:
+        release = str(options.release.resolve())
+        for hosted in (("wp09",) if options.l0 else ("wp03","wp09")):
             if ("def refine_"+hosted+"(") in (work/"tools/port_ref_weapons.py").read_text("utf8"):
                 continue  # real refinements are covered by the checkout-level hosted run
             run("adapt",hosted)
@@ -61,7 +68,7 @@ with tempfile.TemporaryDirectory() as tmp:
     run("new",key,"sample")
     run("new",key,"duplicate",rejected="Already registered")
     run("check",key)
-    if len(sys.argv)>1:
+    if options.release:
         kit=tool.with_name("kit.py")
         shutil.copyfile(root/"tools/build_motbank.py",work/"tools/build_motbank.py")
         shutil.copytree(root/"docs/registry",work/"docs/registry")

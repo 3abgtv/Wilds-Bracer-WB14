@@ -155,7 +155,7 @@ return function(mod)
         end
     end
 
-    function inp.install()
+    function inp.bind_layout()
         local t=mod.try_bind_enum
         local idx=inp.pad_indices
         idx.l3=t and t("app.PlayerKey.PAD","DASH_TOGGLE") or nil
@@ -173,7 +173,10 @@ return function(mod)
         ct.secondary=t and t("app.PlayerCommand.TYPE","ATTACK_01") or nil
         ct.special=t and t("app.PlayerCommand.TYPE","ATTACK_SP") or nil
         ct.dodge=t and t("app.PlayerCommand.TYPE","DODGE") or nil
+    end
 
+    function inp.install()
+        inp.bind_layout()
         if not inp.hook_installed and mod.try_bind_method and sdk and sdk.hook then
             local mEnter=mod.try_bind_method("app.HunterCharacter","doBaseActionEnter(ace.ACTION_ID)")
             local aidTD=sdk.find_type_definition and sdk.find_type_definition("ace.ACTION_ID")
@@ -474,6 +477,10 @@ return function(mod)
             inp.edge[k]=(v and not inp.prev[k])
         end
 
+        if mod.observe_only then
+            sync_prev(cur)
+            return
+        end
         if inp.edge.reset and mod.active_plugin and mod.active_plugin.on_emergency_reset then
             pcall(mod.active_plugin.on_emergency_reset,mod)
             inp.buf=nil

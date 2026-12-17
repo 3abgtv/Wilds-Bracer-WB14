@@ -141,7 +141,8 @@ def main():
     subs.add_parser("demo")
     subs.add_parser("adapt").add_argument("key",choices=["wp03","wp09"])
     existing = subs.add_parser("existing")
-    existing.add_argument("key",choices=["all","wp03","wp09","wp10"],nargs="?",default="all")
+    existing.add_argument("key",choices=["all","l0","wp03","wp09","wp10"],nargs="?",default="all",
+                          help="l0 runs wp09 and wp10 only. Use tests/check_l0_alpha.py for native 1.15.")
     engines = existing.add_mutually_exclusive_group()
     engines.add_argument("--release",type=Path,help="Use verified v1.2.2-test hosted scripts")
     engines.add_argument("--generated",action="store_true",help="Use trusted local generated engines")
