@@ -879,6 +879,19 @@ mod.load_config()
 assert(mod.cfg.boost_key==0x47, "invalid key 9999 was not sanitized to 0x47")
 
 -- 9. Interactive key capture (Esc cancel, capture V, release_required anti-leak latch)
+do
+    local hk=mod.hotkey
+    assert(hk.set("boost_key",0x05,"wp10"))
+    assert(hk.set("driver_key",0x06,"wp10"))
+    mod.cfg.pad_boost_preset=4;mod.cfg.pad_boost_mask=10
+    mod.save_config();mod.cfg.pad_boost_mask=3;mod.load_config()
+    assert(hk.get("boost_key","wp10")==5 and hk.get("driver_key","wp10")==6 and hk.get("boost_key","wp03")==0x47)
+    assert(mod.cfg.pad_boost_mask==10 and mod.input.pad_chords(false,true,false,true,false,false))
+    assert(not mod.input.pad_chords(true,true,false,false,false,false))
+    savedFiles[mod.CONFIG_FILE].pad_boost_mask=0;mod.load_config();assert(mod.cfg.pad_boost_mask==3)
+    hk.reset("boost_key","wp10");assert(hk.get("boost_key","wp10")==0x47)
+    hk.reset_all();mod.save_config()
+end
 menuOpen=true
 mod.hotkey.begin("boost_key")
 keyState[0x1B]=true -- Esc cancels without changing key
@@ -1048,6 +1061,16 @@ end
 keyState[0x5A]=true; tick(1, 0.016); keyState[0x5A]=false
 assert(not mod.boost.is_active() and mod.boost.state.reserve==300)
 assert(curBankId==20 and mod.motion_player.pending~=nil and mod.stats.motion_player.deferred>=1, "Expected deferred carrier commit before doEnter")
+-- A stale enter must leave the pending request and reserve untouched.
+do
+ local pending=mod.motion_player.pending
+ enterHook.pre({[2]=hunterObj, [3]={_Category=0, _Index=3}})
+ assert(threadStorage.wb14_enter)
+ mod.command_result.invalidate()
+ enterHook.post(nil)
+ assert(not threadStorage.wb14_enter and mod.motion_player.pending==pending)
+ assert(curBankId==20 and not mod.boost.is_active() and mod.boost.state.reserve==300)
+end
 curActionShort="cHoldAttackSuper"
 enterHook.pre({[2]=hunterObj, [3]={_Category=0, _Index=3}})
 assert(curBankId==20 and mod.motion_player.pending)
@@ -1162,6 +1185,36 @@ local function evalCmd(cmdId, nativeBool)
     cmdHook.pre({[2]=workObj, [3]=0, [4]=cmdId})
     local r=cmdHook.post(nativeBool and 1 or 0)
     return r==1 or r==true
+end
+
+-- A result prepared for an earlier action or weapon must preserve the native return.
+do
+    wpType=10;tick(2,.016)
+    local p=assert(mod.active_plugin)
+    local hook=assert(hooks["app.PlayerUtil::checkCommandResult"])
+    local cancel=assert(hooks["app.cPlayerCommandController::checkCancelMotion"])
+    local work={call=function(_,k) if k=="get_Character" then return hunterObj end end}
+    local original=p.on_cancel_check
+    local applied=0
+    local handlers=mod.command_result.handlers
+    mod.command_result.add_handler("scope test",function()return true end,
+        function() applied=applied+1;return false end,{[103]=true})
+    p.on_cancel_check=function() return false end
+    local function prepare()
+        hook.pre({[2]=work,[3]=0,[4]=103})
+        cancel.pre({[2]={},[3]=1})
+    end
+    local function stale(reason)
+        assert(hook.post(1)==1 and applied==1,"stale command: "..reason)
+        assert(cancel.post(1)==1,"stale cancel: "..reason)
+        assert(not threadStorage.wb14_cmd and not threadStorage.wb14_cancel)
+    end
+    prepare();assert(hook.post(1)==0 and cancel.post(1)==0 and applied==1)
+    prepare();mod.cfg.enabled=false;stale("disabled");mod.cfg.enabled=true
+    prepare();wpType=4;stale("before player sync");wpType=10
+    prepare();enterHook.pre({[2]=hunterObj,[3]={_Category=2,_Index=1}});enterHook.post(nil);stale("action interrupted")
+    prepare();wpType=4;tick(2,.016);wpType=10;tick(2,.016);assert(mod.active_plugin==p);stale("same plugin reactivated")
+    table.remove(handlers);p.on_cancel_check=original
 end
 
 -- 28. Space -> 30ms late R (ATTACK_SP) upgrades to DODGE_ATTACK_03 / ATTACK_SP_02 and blocks early dodge
@@ -1547,6 +1600,18 @@ assert(n and not d)
 mod.cfg.pad_boost_preset=3;mod.cfg.pad_driver_preset=3
 n,d=chord({[28]=true,[12]=true,[10]=true,[0]=true,[1]=true})
 assert(not n and not d)
+mod.cfg.pad_boost_preset=4;mod.cfg.pad_driver_preset=4
+mod.cfg.pad_boost_mask=6;mod.cfg.pad_driver_mask=9
+n,d=chord({[12]=true,[10]=true});assert(n and not d,'custom boost')
+n,d=chord({[28]=true,[mod.input.pad_indices.lb]=true,[0]=true});assert(not n and not d)
+n,d=chord({[28]=true,[mod.input.pad_indices.lb]=true,[0]=true,[1]=true});assert(not n and d,'custom driver')
+mod.cfg.pad_boost_preset=3;mod.cfg.pad_driver_preset=3
+mod.hotkey.pad_set("pad_boost_preset",4,"wp03")
+mod.hotkey.pad_set("pad_boost_mask",6,"wp03")
+assert(mod.input.pad_chords(false,true,true,false,false,false,"wp03"),'weapon override')
+assert(not mod.input.pad_chords(false,true,true,false,false,false,"wp09"),'global fallback')
+mod.hotkey.pad_reset("boost","wp03")
+assert(not mod.input.pad_chords(false,true,true,false,false,false,"wp03"),'weapon follows global after reset')
 local shot={value={0,1,5,38,0},velocity={}}
 local cross=view("wp03","cross")
 for i=1,30 do mod.presentation.camera(shot,cross,1/60,0,.8,10,50) end

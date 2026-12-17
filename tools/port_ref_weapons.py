@@ -69,11 +69,11 @@ function mod.wb14_menu()
     local host=mod.wb14
     return (host and host.ui and host.ui.window_open) or (reframework and reframework:is_drawing_ui())
 end
-function mod.wb14_pad(pad,on,left,right,shoulder,dash,primary,secondary)
+function mod.wb14_pad(pad,on,left,right,shoulder,dash,primary,secondary,weapon_id)
     local input=mod.wb14.input
     local lb=input.pad_indices.lb
     return input.pad_chords(on(pad,left),on(pad,right),on(pad,shoulder) or on(pad,dash),
-        lb~=nil and on(pad,lb),on(pad,primary),on(pad,secondary))
+        lb~=nil and on(pad,lb),on(pad,primary),on(pad,secondary),weapon_id or "@ID@")
 end
 """.replace("@ID@", wid)
     # Only gate gameplay, never suppress the original HUD or its editing tools.
@@ -89,6 +89,7 @@ end
     patch('        local id=kind..":"..tostring(style)..":"..tostring(glyph)', '''        local cfg=mod.wb14.cfg
         local preset=kind=="neutral" and cfg.pad_boost_preset or kind=="driver" and cfg.pad_driver_preset or 1
         if preset==3 then return {"-"} end
+        if preset==4 then return {"Custom"} end
         local id=kind..":"..tostring(style)..":"..tostring(glyph)..":"..tostring(preset)''')
     patch('        local family=labels[style]or labels[2];local result={}', '''        if preset==2 and map then
             if kind=="neutral" then keys=map.alt_neutral

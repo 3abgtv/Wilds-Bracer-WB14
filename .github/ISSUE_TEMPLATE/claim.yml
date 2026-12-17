@@ -23,6 +23,11 @@ body:
         - wp13 轻弩
     validations:
       required: true
+  - type: input
+    id: sdk
+    attributes:
+      label: 目标分支和 SDK 版本
+      description: 新武器使用 L0 观察 SDK 2.x 和 GUI025000。请核对目标分支的贡献指南。
   - type: textarea
     id: scope
     attributes:

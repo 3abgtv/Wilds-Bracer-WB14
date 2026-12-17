@@ -29,11 +29,20 @@ return function(mod)
     }
     -- Only remapped PAD actions may supply the modifier. Merged PC inputs
     -- are deliberately excluded, even when they share a game action.
-    function inp.pad_chords(l3,r3,shoulder,lb,primary,secondary)
+    -- Bit order matches the settings panel. Only sample remapped PAD actions.
+    local function matches(mask,l3,r3,shoulder,lb)
+        return mask and mask>0 and (mask%2==0 or l3) and (mask%4<2 or r3)
+            and (mask%8<4 or shoulder) and (mask<8 or lb)
+    end
+    function inp.pad_chords(l3,r3,shoulder,lb,primary,secondary,weapon_id)
         local sticks=l3 and r3
-        local bp,dp=mod.cfg.pad_boost_preset or 1,mod.cfg.pad_driver_preset or 1
+        local get=mod.hotkey and mod.hotkey.pad_get or function(slot) return mod.cfg[slot] end
+        weapon_id=weapon_id or (mod.active_plugin and mod.active_plugin.id)
+        local bp,dp=get("pad_boost_preset",weapon_id) or 1,get("pad_driver_preset",weapon_id) or 1
         local neutral=(bp==1 and sticks) or (bp==2 and lb and l3)
+            or (bp==4 and matches(get("pad_boost_mask",weapon_id),l3,r3,shoulder,lb))
         local modifier=(dp==1 and (shoulder or sticks)) or (dp==2 and sticks)
+            or (dp==4 and matches(get("pad_driver_mask",weapon_id),l3,r3,shoulder,lb))
         return not not neutral,not not (modifier and primary and secondary),not not modifier
     end
 
@@ -146,7 +155,7 @@ return function(mod)
         end
     end
 
-    function inp.install()
+    function inp.bind_layout()
         local t=mod.try_bind_enum
         local idx=inp.pad_indices
         idx.l3=t and t("app.PlayerKey.PAD","DASH_TOGGLE") or nil
@@ -164,7 +173,10 @@ return function(mod)
         ct.secondary=t and t("app.PlayerCommand.TYPE","ATTACK_01") or nil
         ct.special=t and t("app.PlayerCommand.TYPE","ATTACK_SP") or nil
         ct.dodge=t and t("app.PlayerCommand.TYPE","DODGE") or nil
+    end
 
+    function inp.install()
+        inp.bind_layout()
         if not inp.hook_installed and mod.try_bind_method and sdk and sdk.hook then
             local mEnter=mod.try_bind_method("app.HunterCharacter","doBaseActionEnter(ace.ACTION_ID)")
             local aidTD=sdk.find_type_definition and sdk.find_type_definition("ace.ACTION_ID")
@@ -175,6 +187,7 @@ return function(mod)
                     if not mod.alive or not mod.cfg.enabled then return end
                     local h=sdk.to_managed_object(args[2])
                     if not mod.input_weapon_is_current(h) then return end
+                    mod.command_result.invalidate()
                     local cat,aidx=nil,nil
                     pcall(function()
                         if aidTD and sdk.get_native_field then
@@ -187,7 +200,7 @@ return function(mod)
                     end)
                     local pending=mod.motion_player and mod.motion_player.pending
                     if pending then
-                        st.wb14_enter={hunter=h,cat=cat,idx=aidx,pending=pending}
+                        st.wb14_enter={scope=mod.command_result.scope(),plugin=mod.active_plugin,hunter=h,cat=cat,idx=aidx,pending=pending}
                     else
                         inp.on_action_enter(cat,aidx,nil)
                     end
@@ -197,7 +210,7 @@ return function(mod)
                     local st=thread.get_hook_storage()
                     local e=st.wb14_enter
                     st.wb14_enter=nil
-                    if e and mod.alive and mod.cfg.enabled and mod.same(e.hunter,mod.cache.hunter) then
+                    if e and mod.command_result.current(e.scope,e.plugin,e.hunter) then
                         if mod.motion_player.pending==e.pending then
                             local short=nil
                             if e.cat==nil or e.idx==nil then
@@ -464,6 +477,10 @@ return function(mod)
             inp.edge[k]=(v and not inp.prev[k])
         end
 
+        if mod.observe_only then
+            sync_prev(cur)
+            return
+        end
         if inp.edge.reset and mod.active_plugin and mod.active_plugin.on_emergency_reset then
             pcall(mod.active_plugin.on_emergency_reset,mod)
             inp.buf=nil

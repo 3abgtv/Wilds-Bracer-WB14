@@ -1,13 +1,30 @@
--- @KEY@ regression. Add weapon-specific cases below, using the local tick and input mocks.
-local s=mod.boost.state
-local n=s.serial
-s.reserve=300
-keyState[0x47]=true; tick(1,.016); keyState[0x47]=false; tick(2,.016)
-assert(s.phase=="active" and s.reserve==200 and s.serial==n+1,"G: first activation")
-s.remaining=3
-padState[28]=true; padState[12]=true; tick(10,.016)
-assert(s.reserve==100 and s.serial==n+2 and s.remaining>24,"L3+R3: one paid restart")
-padState[28]=false; padState[12]=false; tick(2,.016)
-s.reserve=99; s.remaining=4
-keyState[0x47]=true; tick(1,.016); keyState[0x47]=false; tick(2,.016)
-assert(s.serial==n+2 and s.reserve==99 and s.remaining<=4 and s.remaining>3,"insufficient reserve")
+-- @KEY@ observer. Change only the fixture, never the hunter or a balance.
+assert(p.observation.gauge==ability._GaugeValue)
+local first=p.observation.frame_index
+assert(first==mod.frame.index and p.observation.epoch==mod.frame.epoch)
+local before=ability._GaugeValue
+keyState[0x47]=true
+tick(3,.016)
+keyState[0x47]=false
+tick(2,.016)
+assert(p.observation.presses==1,"keyboard edge must not repeat")
+assert(p.observation.frame_index==first+5 and p.observation.last_request=="unavailable")
+assert(not p.observation.serial and mod.stats.boost.activations==0)
+padState[28]=true
+padState[12]=true
+tick(3,.016)
+padState[28]=false
+padState[12]=false
+tick(2,.016)
+assert(p.observation.presses==2,"pad edge must not repeat")
+assert(ability._GaugeValue==before and ability._BoostCondition==0)
+ability._GaugeValue=431.5
+ability._BoostCondition=1
+tick(1,.016)
+assert(p.observation.serial==1 and mod.boost.current().transition=="activated")
+assert(p.observation.condition==1 and p.observation.gauge==431.5)
+local prev=p.observation
+ability._GaugeValue=221.5
+tick(1,.016)
+assert(p.observation~=prev and not p.observation.serial and p.observation.epoch>prev.epoch)
+assert(mod.boost.current().transition=="uncertain" and mod.stats.boost.restarts==0)

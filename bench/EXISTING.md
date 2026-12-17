@@ -1,65 +1,50 @@
-# 优化现有武器
+# 已有武器与兼容检查
 
-先按[开发者指南第一节](GUIDE.md)准备两个目录，把分支名改为例如 `fix/wp09-focus`。以下命令在 `wb14-dev` 根目录运行，沿用 `$py` 和 `$tool`。修改旧武器无需 `new`。
+新插件从 [L0 观察 SDK](GUIDE.md) 接入。此页用于回归已有路径。请在目标检出目录运行配套工具，避免混用不同分支的生成器。
 
-## 先选修改位置
-
-| 症状 | 先查这里 | 可公开复现的检查 |
-|---|---|---|
-| 三把都扣错豆、暂停失效、切换重复扣费 | `src/boost/state.lua`、`src/core/player.lua`、`src/core/weapon_host.lua` | `existing` 和 `existing --release` |
-| 键鼠、摇杆组合键、翻滚前摇 | `src/core/input.lua`、`dodge_delay.lua`、`tools/port_ref_weapons.py` 的手柄桥接 | `existing`，再测实机输入边沿 |
-| 操虫棍动作、打断、派生 | `src/weapons/wp10_insect_glaive.lua`、`src/core/motion_player.lua`、`test_wb14.py` 中的 `TESTS` | `existing wp10` |
-| 太刀或盾斧专属动作逻辑 | `tools/port_ref_weapons.py`、`src/weapons/wp03_long_sword.lua` 或 `wp09_charge_blade.lua` | `adapt` 和 `existing --release` |
-| 伤害、体力、卡肉 | `src/core/combat_rules.lua`、`src/combat/damage.lua`、武器插件 | 对照 [DEMO 数据](../docs/DEMO_1.2.0.md)，给出原始值、预期与误差 |
-| HUD、镜头、声音 | `src/core/presentation.lua`、`src/ui/`、`src/core/boost_audio.lua` 及托管调用点 | 冷启动、互切、同一 serial 去重、离场释放，音画须实测 |
-
-## 1. 不依赖资源的基线
+## 原生观察包
 
 ```powershell
-& $py -B $tool existing
-& $py -B $tool existing wp10
-& $py -B $tool existing wp03
-& $py -B $tool existing wp09
+python -B tests/check_l0_alpha.py
+python -B bench/kit.py audit
+python -B build.py --l0
 ```
 
-第一行跑三把，其余用于定位。Lua 5.1 / 5.4 分别运行。操虫棍直接运行源码和现有用例；太刀与盾斧运行真实宿主、手柄桥接及模拟引擎。先写会失败的回归，再修改，最后跑三把。操虫棍回归可加在 `test_wb14.py` 的 `TESTS` 关停前，托管公共回归可加在 `HOSTED_TAIL`，注意恢复测试中修改的输入和配置。
+太刀保留完整 Ascendance 1.15，仅通过 `tools/wp03_ascendance_115.lua` 观察。盾斧和操虫棍由 `src/native2/host.lua` 登记。自研武器只使用新版 GUI025000。实机验证与离线观察需分开记录。
 
-## 2. 用公开包运行真实托管 Lua
+## 盾斧 CB07 与完整 1.15
 
-从 [v1.2.2-test](https://github.com/OranImp/Wilds-Bracer-WB14/releases/tag/v1.2.2-test) 下载原样的 `WB14-AllWeapons-Fluffy.zip` 放在两个仓库外层。不必安装、解包或启动游戏。
+使用 `python -B tests/check_cb07.py` 在 Lua 5.1 和 5.4 检查按键、显示、归属与异常路径。持有精确 HUD02 基线时，按 [CB07 验收记录](../docs/CB07.md) 运行 `--hud02`，执行实际差异包的入口。该参数与下方历史回归的 `--release` 使用不同输入。
+
+CB07 的生成源为 `tools/build_cb07.py` 及其引用的 Lua 模块。只在离线环境生成两份脚本，保留原有 1.15 和武器回充机制。直接从盾斧进场、从太刀切入盾斧应分别验收。G 重开需同时确认动作、特效、只扣一格和完整计时。
+
+直接盾斧进场的首轮 CB07 已确认特效可见。该轮按键顺序为收刀 G、拔刀 Z。验证拔刀 G 重开时，核对第二次按键、`neutral_last.keyboard_restart`、支付序号和前臂容器清理，单凭增幅次数不能判定输入路径。
+
+## SDK 1.x 兼容回归
+
+```powershell
+python -B bench/wb.py existing l0
+python -B bench/wb.py existing wp10
+python -B bench/wb.py existing wp09
+```
+
+第一行覆盖盾斧和操虫棍，后两行用于定位。太刀不进入旧引擎回归。操虫棍的原有动作与打断逻辑在 `src/weapons/wp10_insect_glaive.lua`，盾斧桥接见 `tools/port_ref_weapons.py`。旧输入与状态机的模拟结果不能证明二代能力已接入。
+
+已有经审阅的 v1.2.2-test 全量包时可运行下列命令。脚本核对 SHA-256 `39ae5c6499bdfbb690587a033cc3b86633c7cd614bf1b28e94a6c77e873ee806`，托管引擎只执行盾斧，游戏 SDK 仍为模拟。
 
 ```powershell
 $zip = (Resolve-Path ../WB14-AllWeapons-Fluffy.zip).Path
-& $py -B $tool existing --release $zip
+python -B bench/wb.py existing l0 --release $zip
+python -B bench/selftest.py $zip --l0
+python -B bench/kit.py pack l0 $zip --ci
 ```
 
-工具校验固定 SHA-256 `39ae5c6499bdfbb690587a033cc3b86633c7cd614bf1b28e94a6c77e873ee806`，从包中读取两份引擎，在内存里配合**当前工作目录源码组装的 L0**，使用 Lua 5.4 运行 `tools/test_p0.py` 的三组初始武器与切换测试。`--release` 和 `--generated` 始终执行三组。游戏 SDK 仍为模拟。预发布包里的引擎版本固定，更换基线必须重新审阅并更新哈希。
+兼容包输出在 `dist/bench/`，只供核验已有构建。勿将其用作新增武器的测试包或与观察包叠装。无需为普通新插件准备此压缩包。
 
-## 3. 修改太刀或盾斧专属引擎
+## 维护盾斧桥接
 
-若只改共享层，跳过本节。直接编辑忽略目录下的生成文件会在下次生成时丢失。以下以盾斧为例，太刀用 `wp03`。
-
-```powershell
-& $py -B $tool adapt wp09
-git diff -- tools/port_ref_weapons.py
-& $py -B $tool existing --release $zip
-```
+`python -B bench/wb.py adapt wp09` 供首次创建盾斧转换入口。已有函数时直接维护现有代码，避免仅改生成文件。运行 `existing l0 --release` 检查转换及对应断言。
 
 首次执行 `adapt` 创建 `refine_wp09(source)` 和 `tests/wp09_host.lua`，让维护者在 `integrate_engine` 后写出引擎前调用同一个函数。空模板会触发 `refinement has no effect`，用于阻止提交空修改。目标分支已有入口时直接复用。不要把参考工程、整份引擎或压缩包提交进仓库。
 
-**练习**　在临时功能分支将生成的函数体改为下例，确认一次唯一锚点替换能进入实际加载的模块。仅用于练习，正式 PR 删除探针并改成真实修复和行为断言。
-
-```python
-def refine_wp09(source: str) -> str:
-    return replace_once(source, "mod.wb14=_G.WB14_HOST",
-                        "mod.wb14=_G.WB14_HOST;mod.bench_probe=true",
-                        "wp09 integration exercise")
-```
-
-在 `tests/wp09_host.lua` 末尾加入 `assert(engine.bench_probe == true)`，重跑 `existing --release $zip`。用例位于模拟猎人就绪后、共享 P0 断言前。真实改动应核对引擎里的唯一锚点，对缺失或重复直接报错，禁止全局字符串替换、硬编码内存地址或关闭校验。不能使用 Python `-O`。小改动尽量落在共享源码；跨多个模块的变化拆成可独立审查的函数。
-
-**覆盖边界**　`--release` 只应用当前的 `refine_wp03` / `refine_wp09`，不会重放更早的移植步骤或重建动作、资源。直接修改 `integrate_engine`、原始资源转换或移植前逻辑时，需要维护者用合法本地输入在隔离副本重新生成。`tools/port_ref_weapons.py` 会清理和改写生成目录，先备份。重新生成后执行 `& $py -B $tool existing --generated`，此时直接使用本地两个引擎，避免二次套用。发布包里的脚本本来就已包含的改动也不得重复套用。完整验收还需[维护者整包流程](GUIDE.md)。
-
-## 4. 提交前
-
-在 PR 描述记录复现动作、按键顺序、原行为、预期、回归结果、版本及日志摘要。仅提交修复、必要生成步骤、测试与说明。托管改动的示例暂存清单为 `git add -- tools/port_ref_weapons.py tests/wp09_host.lua`。随后按[提交步骤](GUIDE.md)提交功能分支。没有实机证据的部分标注待验证。
+已在受信环境重新生成盾斧引擎时可用 `existing l0 --generated`，避免重复转换。不得自动运行会清理资源目录的生成脚本。不得更改游戏原件、存档、联机或认证。请用 [PR 清单](PR.md) 单独记录复现步骤、验证结果和缺口。

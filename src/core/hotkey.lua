@@ -85,6 +85,35 @@ return function(mod)
         return mod.cfg[slot] or key.defaults[slot]
     end
 
+    function key.pad_get(slot,weapon_id)
+        local global=mod.cfg[slot]
+        if weapon_id and type(mod.cfg.weapon_keys)=="table" then
+            local wk=mod.cfg.weapon_keys[weapon_id]
+            if type(wk)=="table" and wk[slot]~=nil then return wk[slot] end
+        end
+        return global
+    end
+
+    function key.pad_set(slot,value,weapon_id)
+        if weapon_id then
+            if type(mod.cfg.weapon_keys)~="table" then mod.cfg.weapon_keys={} end
+            if type(mod.cfg.weapon_keys[weapon_id])~="table" then mod.cfg.weapon_keys[weapon_id]={} end
+            mod.cfg.weapon_keys[weapon_id][slot]=value
+        else
+            mod.cfg[slot]=value
+        end
+        key.release_required=true
+    end
+
+    function key.pad_reset(kind,weapon_id)
+        local prefix="pad_"..kind
+        if weapon_id and mod.cfg.weapon_keys and mod.cfg.weapon_keys[weapon_id] then
+            mod.cfg.weapon_keys[weapon_id][prefix.."_preset"]=nil
+            mod.cfg.weapon_keys[weapon_id][prefix.."_mask"]=nil
+        end
+        key.release_required=true
+    end
+
     function key.set(slot,code,weapon_id)
         if not key.valid(code) then return false end
         local targetSlot=slot or (key.capture and key.capture.slot) or "boost_key"
@@ -316,6 +345,7 @@ return function(mod)
         mod.cfg.enable_driver_hotkey=true
         mod.cfg.pad_boost_preset=1
         mod.cfg.pad_driver_preset=1
+        mod.cfg.pad_boost_mask=3;mod.cfg.pad_driver_mask=4
         mod.cfg.ui_key_auto=true
         key.cancel()
         key.auto_detect_ui_key(false)
@@ -355,9 +385,9 @@ return function(mod)
         return nil
     end
 
-    local function draw_slot(t,slot,label,idTag,withAutoDetect)
-        local curCode=key.get(slot)
-        local capturing=key.capture and key.capture.slot==slot and not key.capture.weapon_id
+    local function draw_slot(t,slot,label,idTag,withAutoDetect,wp)
+        local curCode=key.get(slot,wp)
+        local capturing=key.capture and key.capture.slot==slot and key.capture.weapon_id==wp
         local suffix=""
         if slot=="ui_toggle_key" then
             suffix=(mod.cfg.ui_key_auto~=false) and (" "..(t.ui_auto_tag or "[Auto]")) or (" "..(t.ui_custom_tag or "[Custom]"))
@@ -370,7 +400,7 @@ return function(mod)
             end
         elseif not key.capture then
             if imgui.button((t.key_change or "Rebind").."###WB14_KChange_"..idTag) then
-                key.begin(slot)
+                key.begin(slot,wp)
             end
             if withAutoDetect then
                 if imgui.same_line then imgui.same_line() end
@@ -380,12 +410,63 @@ return function(mod)
                 end
             end
             if imgui.same_line then imgui.same_line() end
-            if imgui.button((t.key_reset or "Reset").."###WB14_KReset_"..idTag) then
-                key.reset(slot)
+            if (not wp or (mod.cfg.weapon_keys[wp] and mod.cfg.weapon_keys[wp][slot])) and
+                imgui.button((wp and t.use_global or t.key_reset or "Reset").."###WB14_KReset_"..idTag) then
+                key.reset(slot,wp)
                 return true
             end
         end
         return false
+    end
+
+    function key.pad_label(t,kind,weapon_id)
+        local prefix="pad_"..kind
+        local preset=key.pad_get(prefix.."_preset",weapon_id)
+        if preset~=4 then return t[prefix.."_opts"][preset or 1] end
+        local parts={}
+        local mask=key.pad_get(prefix.."_mask",weapon_id)
+        for i,name in ipairs(t.pad_actions) do
+            if math.floor(mask/2^(i-1))%2==1 then parts[#parts+1]=name end
+        end
+        if kind=="driver" then parts[#parts+1]=t.attack_pair end
+        return table.concat(parts," + ")
+    end
+
+    local function draw_pad(t,kind,weapon_id)
+        local prefix="pad_"..kind
+        local slot=prefix.."_preset"
+        local current=key.pad_get(slot,weapon_id)
+        local options=t[prefix.."_opts"]
+        local shown=current
+        if weapon_id then
+            local with_global={t.follow_global}
+            for _,option in ipairs(options) do with_global[#with_global+1]=option end
+            options=with_global
+            shown=current and current+1 or 1
+        end
+        local changed,value=imgui.combo(t[slot]..(weapon_id and ("###WB14_"..prefix.."_"..weapon_id) or ("###WB14_"..prefix)),shown,options)
+        if changed then
+            if weapon_id then
+                if value==1 then key.pad_reset(kind,weapon_id);current=key.pad_get(slot)
+                else current=value-1;key.pad_set(slot,current,weapon_id) end
+            else current=value;key.pad_set(slot,current) end
+        end
+        if current==4 then
+            local field=prefix.."_mask"
+            for i,name in ipairs(t.pad_actions) do
+                local bit=2^(i-1)
+                local mask=key.pad_get(field,weapon_id)
+                local selected=math.floor(mask/bit)%2==1
+                local clicked=imgui.checkbox(name.."###WB14_"..field..tostring(weapon_id or "global")..i,selected)
+                if clicked and mask~=bit then
+                    key.pad_set(field,mask+(selected and -bit or bit),weapon_id)
+                    changed=true
+                end
+            end
+            imgui.text(key.pad_label(t,kind,weapon_id))
+        end
+        if changed then key.release_required=true end
+        return changed
     end
 
     function key.draw(t)
@@ -402,6 +483,15 @@ return function(mod)
         if draw_slot(t,"driver_key",t.driver_key or "Boost Driver Key","Driver",false) then changed=true end
         if draw_slot(t,"reset_key",t.reset_key or "Emergency Reset Key","Reset",false) then changed=true end
 
+        local wp=mod.active_plugin and mod.active_plugin.id
+        if wp then
+            imgui.text(t.weapon_keys_title.." ("..wp..")")
+            if draw_slot(t,"boost_key",t.boost_key,"WpBoost",false,wp) then changed=true end
+            if draw_slot(t,"driver_key",t.driver_key,"WpDriver",false,wp) then changed=true end
+            imgui.text(t.weapon_pad_title.." ("..wp..")")
+            if draw_pad(t,"boost",wp) then changed=true end
+            if draw_pad(t,"driver",wp) then changed=true end
+        end
         local uc=key.conflict("ui_toggle_key")
         if uc then
             imgui.text((t.key_conflict or "Conflict detected: ")..tostring(uc).." ("..(t.ui_toggle_key or "UI Key")..")")
@@ -426,13 +516,9 @@ return function(mod)
         if c2 then mod.cfg.enable_driver_hotkey=v2; changed=true end
 
         if imgui.combo then
-            local pbo=t.pad_boost_opts or {"L3 + R3 (Beta Default)","LB + L3","Disabled"}
-            local cb,vb=imgui.combo((t.pad_boost_preset or "Gamepad Boost Preset").."###WB14_PadBoost",mod.cfg.pad_boost_preset or 1,pbo)
-            if cb then mod.cfg.pad_boost_preset=vb; changed=true end
-
-            local pdo=t.pad_driver_opts or {"RB + Y + B (Beta Default)","L3 + R3 + Y + B","Disabled"}
-            local cd,vd=imgui.combo((t.pad_driver_preset or "Gamepad Driver Preset").."###WB14_PadDriver",mod.cfg.pad_driver_preset or 1,pdo)
-            if cd then mod.cfg.pad_driver_preset=vd; changed=true end
+            imgui.text(t.pad_help)
+            if draw_pad(t,"boost") then changed=true end
+            if draw_pad(t,"driver") then changed=true end
         end
 
         if imgui.button((t.key_reset_all or "Restore All Default Keys").."###WB14_KResetAll") then

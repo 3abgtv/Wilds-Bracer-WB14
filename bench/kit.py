@@ -1,5 +1,6 @@
 """WB14 contributor registry, offline data import and standalone Fluffy builds."""
 import argparse
+import ast
 import csv
 import hashlib
 import importlib.util
@@ -53,6 +54,11 @@ def inventory(name, data):
 
 
 def registry():
+    build.l0_observers()
+    declaration, = [node.value for node in ast.parse((ROOT/"build.py").read_bytes()).body
+                    if isinstance(node,ast.Assign) and getattr(node.targets[0],"id","")=="WEAPON_REGISTRY"]
+    require(isinstance(declaration,ast.Dict) and len(declaration.keys)==len(build.LEGACY_KEYS),
+            "Duplicate or unexpected legacy registry key")
     weapons = rows(REG/"weapons.csv")
     require(sorted(w["key"] for w in weapons)==[f"wp{i:02}" for i in range(14)],"Expected 14 unique slots")
     for w in weapons:
@@ -208,10 +214,15 @@ def audit():
         if r["bank"]:
             require(reserved["motion",r["bank"]][0]==r["key"] and r["motion"].isdigit(),"Motion mapping mismatch")
     require(not build.sdk_compatible("2.0.0") and not build.sdk_compatible("1.9999.0"),"SDK guard")
-    for key in build.WEAPON_REGISTRY:
-        if key not in ("wp03","wp09","wp10"):
-            subprocess.run([sys.executable,"-B",str(HERE/"wb.py"),"check",key],check=True)
-    print("PASS SDK",build.SDK_VERSION,len(weapons),"slots",len(reserved),"IDs",len(samples),"move samples")
+    observers = build.l0_observers()
+    require(build.L0_SDK_VERSION.startswith("2.") and build.L0_SDK_VERSION != build.SDK_VERSION,
+            "Separate L0 2.x from the legacy SDK")
+    cases = {p.stem for p in (ROOT/"tests").glob("wp[0-9][0-9].lua")}
+    require(cases == set(observers), "Observer tests and manifests must match: "+str(cases ^ set(observers)))
+    for key in observers:
+        subprocess.run([sys.executable,"-X","utf8","-B",str(HERE/"wb.py"),"check",key],check=True)
+    print("PASS L0 SDK",build.L0_SDK_VERSION,len(observers),"new observers / compatibility SDK",build.SDK_VERSION,
+          len(weapons),"slots",len(reserved),"IDs",len(samples),"move samples")
 
 
 def ci_pack(key, release):
@@ -232,7 +243,8 @@ if __name__=="__main__":
     op.add_parser("audit")
     op.add_parser("claims")
     p=op.add_parser("pack")
-    p.add_argument("key",choices=[*build.WEAPON_REGISTRY,"all"])
+    p.add_argument("key",choices=["wp09","wp10","l0"],
+                   help="Only for wp09/wp10 compatibility. New observers use build.py --l0")
     p.add_argument("release",type=Path)
     p.add_argument("--generated",action="store_true")
     p.add_argument("--ci",action="store_true")
@@ -254,6 +266,6 @@ if __name__=="__main__":
             if args.query.casefold() in " ".join(row.values()).casefold():
                 print(" | ".join(row.values()))
     else:
-        for k in (build.WEAPON_REGISTRY if args.key=="all" else [args.key]):
+        for k in (("wp09","wp10") if args.key=="l0" else [args.key]):
             if args.ci: ci_pack(k,args.release)
             else: pack(k,args.release,args.generated)

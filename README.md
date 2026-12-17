@@ -1,8 +1,47 @@
-# WB14 1.2.2 测试版
+# WB14 L0 2.0.0-alpha.2
+
+WB14 是《怪物猎人 荒野》的增幅护腕开发项目。14 个武器槽位用于分工。目前主要验证太刀、盾斧和操虫棍，三者的实机进度不同。
+
+[开发指南](bench/GUIDE.md) · [接口](bench/CONTRACT.md) · [武器登记](docs/registry/weapons.csv) · [贡献说明](CONTRIBUTING.md) · [MIT License](LICENSE)
+
+## 当前可验证的内容
+
+| 路径 | 作用 | 限制 |
+|---|---|---|
+| [L0 观察 SDK 2.0.0-alpha.2](docs/L0_ALPHA.md) | 观察本地猎人、武器切换、输入、原生储备、增幅序号和 GUI025000 状态。提供护腕动画来源选择接口。 | 独立观察包不执行战斗动作。缺少已验证的原生请求入口时返回 `unavailable`。 |
+| [盾斧 CB07 兼容候选](docs/CB07.md) | 在固定 HUD02 基线上保留武器引擎，处理 G 重开动作、新版计时与储备显示，以及直接进场时的前臂特效。 | 直接以盾斧进场已确认特效可见。实测为收刀 G 首开、拔刀 Z 重开，拔刀 G 重开仅通过离线测试。完整构建需要指定的 HUD02 输入包。 |
+| [历史兼容回归](bench/EXISTING.md) | 单独检查既有盾斧和操虫棍逻辑。 | 仅用于维护。新插件使用二代清单。 |
+
+**太刀完整保留 Ascendance 1.15。** 自研武器统一使用新版 GUI025000。武器已有护腕表现时优先使用自身来源。各武器保留原有回充规则。不要将观察包、HUD02 差异包和其他 WB14 入口叠装。仓库不提供 1.15 原件。
+
+## 快速验证
+
+使用包含 `src/native2/sdk.lua` 的检出目录和 Python 3.12。SDK 合入主线前从 `feat/l0-native-v2` 开发，合入后使用最新 `main`。装好 [Lua 运行时依赖](bench/requirements.txt) 后在仓库根执行以下命令。
+
+```powershell
+python -B bench/wb.py demo
+python -B tests/check_l0_alpha.py
+python -B tests/check_cb07.py
+python -B bench/wb.py existing l0
+python -B bench/kit.py audit
+python -B bench/selftest.py --l0
+python -B build.py --l0
+```
+
+构建结果为 `dist/WB14-L0-2.0.0-alpha.2.zip`。盾斧差异包有[单独的构建、验收与恢复步骤](docs/CB07.md)。两条路径都不会自动安装或启动游戏。实机只在授权的单人环境中测试，先备份并验证恢复。
+
+## 历史版本
+
+<details>
+<summary>展开 WB14 1.2.2 旧版说明。以下安装包、数值和命令只供核对历史版本。</summary>
+
+> 本节不适用于 L0 二代或 CB07，禁止用其中的旧太刀替代完整 1.15。
+
+## WB14 1.2.2 测试版
 
 [MIT License](LICENSE) · [适用范围](CONTRIBUTING.md#开源许可)
 
-[参与开发](CONTRIBUTING.md) · [14 武器认领](docs/registry/weapons.csv) · [SDK 与独立测试包](bench/DEVELOP.md) · [Agent 指南](AGENTS.md)
+[参与开发](CONTRIBUTING.md) · [14 武器认领](docs/registry/weapons.csv) · [SDK 与观察包](bench/DEVELOP.md) · [Agent 指南](AGENTS.md)
 
 > **v1.2.2-test 全量预发布** 已撤回新招式登记和派生提示试验。修订 B、C 在使用一闪时出现闪退，请勿混装。保留增幅 HUD 和招式操作。
 
@@ -75,7 +114,12 @@
 
 ## 默认键位与独立设置窗口 / Controls & Standalone UI
 
-默认键位对齐 Ascendance Beta 习惯，进游戏会自动扫描 `app.GameInputManager` 并选择一个**未被游戏与 WB14 占用的空闲快捷键**（默认从 `F9` 起，实际以 HUD 为准 挑选，并在 HUD 旁显示 `[热键] UI`），直接按下即可独立唤起 **多标签设置窗口**（也可在 `Insert -> Script Generated UI` 点击打开），支持实时改键、开关组合键、切换手柄预设与一键重新扫描（自动保存至 `wb14_<tag>_config.json`）：
+默认键位对齐 Ascendance Beta 习惯，进游戏会自动扫描 `app.GameInputManager` 并选择一个**未被游戏与 WB14 占用的空闲快捷键**（默认从 `F9` 起，实际以 HUD 为准 挑选，并在 HUD 旁显示 `[热键] UI`），直接按下即可独立唤起 **多标签设置窗口**（也可在 `Insert -> Script Generated UI` 点击打开），支持实时改键、开关组合键、自定义手柄组合与一键重新扫描（自动保存至 `wb14_<tag>_config.json`）：
+
+表中按键以游戏默认布局为例。只设置 WB14 新增的增幅和驱动。已改键的玩家按游戏中对应动作操作。
+
+- 键鼠可设置通用增幅和驱动单键，也可按当前武器覆盖，支持鼠标中键和侧键。各武器默认跟随通用设置。组合驱动使用增幅键和游戏的两种攻击。
+- 手柄有通用组合规则，各武器默认跟随通用规则，也可单独选择预设或自定义。自定义时勾选一个或多个动作，同时按住所选项。驱动还需要同时按两种攻击。例如勾选锁定目标和重置视角，使用游戏中这两个动作当前绑定的键。建议使用组合以避免单个动作与日常操作重叠。修改通用规则会同步影响跟随通用规则的武器。
 
 | 功能 | 键鼠默认 | 手柄默认 |
 |---|---|---|
@@ -126,6 +170,8 @@ python -B tools/package_release.py
 ```
 
 ---
+
+</details>
 
 ## 致谢与说明 / Credits & Notice
 
