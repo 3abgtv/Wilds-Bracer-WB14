@@ -2,14 +2,14 @@
 
 ## 1. 选对基线
 
-查看 [武器登记](../docs/registry/weapons.csv) 和现有 Issue，先核对本地猎人的 `get_WeaponType()`。SDK 分支合入主线前，从上游 `feat/l0-native-v2` 派生功能分支并向该分支提 Draft。合入主线后使用包含相同 SDK 的最新 main。使用当前检出的工具，旧 bench 分支的生成器会走 SDK 1.x。
+查看 [武器登记](../docs/registry/weapons.csv) 和现有 Issue，先核对本地猎人的 `get_WeaponType()`。从上游最新 `main` 派生功能分支并向 `main` 提交草稿 PR。使用当前检出的工具，旧 bench 分支的生成器会走 SDK 1.x。
 
 在自己的 Fork 中设置好 upstream 后执行以下示例。将 wp00 和 sample 替换为已核实的编号及英文短名。已有模块直接修改，勿再次生成。
 
 ```powershell
 git status -sb
-git fetch upstream feat/l0-native-v2
-git switch -c feat/wp00-sample upstream/feat/l0-native-v2
+git fetch upstream main
+git switch -c feat/wp00-sample upstream/main
 git log -1 --oneline
 python -B bench/wb.py demo
 ```
@@ -34,6 +34,8 @@ python -B bench/wb.py check wp00
 已有 alpha.1 观察器请将清单的 `sdk` 更新为 `2.0.0-alpha.2`，检查回调是否能在观察中断后重新初始化，再运行 `check wpNN`。可用 `sample.frame_index` 和 `sample.epoch` 判断连续性。`sample.serial` 为空时请放弃依赖本次激活序号的判定。
 
 `new` 拒绝重名文件和已占用槽位。无须改动公共构建器或测试分派。已有 1.x 贡献请参阅[迁移表](CONTRACT.md#从-sdk-1x-迁移)，保留动作研究和实测记录。
+
+已有插件直接运行 `python -B bench/wb.py check wp02` 等检查。以[双刀](../docs/wp02.md)为例，判断闪身需要前后两个有效动作样本和同一增幅序号。读取失败须丢弃配对，不能沿用旧帧或猜测缺失的库号。
 
 ## 3. 验证实际打包入口
 
