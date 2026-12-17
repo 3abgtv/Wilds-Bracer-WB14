@@ -19,7 +19,9 @@ local count,reads=1,0
 local motionFn=motion.call
 function motion:call(k,bid,clip)
     if k=="hasMotion(System.UInt32,System.UInt32)" then
+        assert(not self.dead)
         assert(bid==0 and clip>=0 and clip<=2)
+        if mode=="dead_has_motion" and clip==0 then self.dead=true end
         return not (mode=="no_clip" and clip==2)
     end
     if k=="getLayerCount" then return count end
@@ -34,6 +36,10 @@ end
 local layerFn=layer.call
 function layer:call(k,bid,clip,frame)
     assert(not self.dead and not arm.dead)
+    if k=="get_MotionBankID" and mode=="dead_in_layer" then self.dead=true;return 0 end
+    if k=="get_MotionID" and reads>=3 and mode=="revoke_motion" then
+        assert(model.claim("wp10","other",true,"active") and model.claim("wp10","other",false))
+    end
     if k=="get_MotionID" and reads==3 and mode=="last_claim" then model.claim("wp10","other",true) end
     if k=="changeMotion(System.UInt32, System.UInt32, System.Single)" then
         assert(count==1 and bid==0 and frame==0 and wpType==10 and mod.cfg.gauntlet_model)
@@ -94,7 +100,9 @@ elseif mode=="normal" or mode=="swap" or mode=="takeover" or mode=="expired" or 
     end
 else
     assert(#played==0 and #decisions==0)
-    if mode=="last_claim" then assert(reads>=3) end
+    if mode=="last_claim" or mode=="revoke_motion" then assert(reads>=3) end
+    if mode=="dead_has_motion" then assert(motion.dead and reads==0) end
+    if mode=="dead_in_layer" then assert(layer.dead) end
     if mode=="layers" or mode=="visible" or mode=="own" or mode=="native" then assert(reads==0) end
     if mode=="visible" or mode=="declared" then assert(sets==0) end
 end

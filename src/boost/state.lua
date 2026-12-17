@@ -242,7 +242,8 @@ return function(mod)
         if ok and type(tent)=="boolean" then b.in_tent=tent end
         local pm=mod.cache.pm
         local read,pause=pcall(function() return pm:get_field("_IsCurrentFramePause") end)
-        b.paused=b.in_tent or (read and pause==true)
+        local unknown=not ok or type(tent)~="boolean" or not read or type(pause)~="boolean"
+        b.paused=b.in_tent or (read and pause==true) or (mod.player_attached~=nil and unknown)
     end
     function b.step(now)
         local dt=lastClock and now-lastClock or 0

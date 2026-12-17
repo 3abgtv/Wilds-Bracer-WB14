@@ -92,6 +92,9 @@ end
 local function switch(id)
     wpType=id;tick(2,.016)
     assert(mod.active_plugin==mod.weapons[id] and mod.stats.errors==0,mod.stats.error)
+    -- Direct payment tests skip the native callback which binds the hunter.
+    local sidecar=id==9 and mod.active_plugin.engine
+    if sidecar and sidecar.cache then sidecar.cache.hunter=hunterObj end
 end
 tick(20,.1)
 assert(mod.startup.phase=="ready" and mod.alive,mod.startup.error)

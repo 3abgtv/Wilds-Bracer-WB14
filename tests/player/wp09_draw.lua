@@ -134,7 +134,13 @@ elseif scenario=="stale_id" then
 elseif scenario=="not_drawn" or scenario=="draw_lag" or scenario=="draw_late" then weaponDrawn=false
 elseif scenario=="attack_reject" then refuse=true end
 press(held,true)
-assert(calls==0 and d.drawing)
+if scenario=="dead_ctrl" then
+    -- Invalidate on this sample, before another command can arrive.
+    assert(calls==0 and not d.drawing and stat.cancelled==1)
+    unchanged()
+else
+    assert(calls==0 and d.drawing)
+end
 press(held)
 if scenario=="not_drawn" or scenario=="draw_lag" or scenario=="draw_late" then
     assert(d.drawing and calls==0);unchanged()

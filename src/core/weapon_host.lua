@@ -117,7 +117,8 @@ return function(mod)
                 or (mod.bracer_profiles and (e.wb14~=mod or e.player_version~=mod.VERSION
                     or type(e.driver115)~="table" or type(e.driver115.key_confirm)~="function"
                     or type(e.driver115.begin_draw)~="function" or type(e.driver115.step_draw)~="function"
-                    or type(e.driver115.cancel_draw)~="function" or type(e.driver115.can_settle)~="function")) then
+                    or type(e.driver115.cancel_draw)~="function" or type(e.driver115.can_settle)~="function"
+                    or type(e.driver115.controller_changed)~="function")) then
                 if mod.bracer_profiles and ok and type(e)=="table" and e.wb14==mod then
                     if type(e.shutdown)=="function" then pcall(e.shutdown) end
                     e.alive=false
@@ -130,7 +131,7 @@ return function(mod)
             sync(p)
         end
         function p.on_activate()
-            p.install();sync(p)
+            p.install();return sync(p)
         end
         function p.on_emergency_reset()
             local e=p.engine
@@ -141,9 +142,14 @@ return function(mod)
             mod.status_dirty=true
             return true
         end
+        function p.on_controller_change()
+            local driver=p.engine and p.engine.driver115
+            if driver and driver.controller_changed then driver.controller_changed() end
+        end
         function p.on_teardown()
             local driver=p.engine and p.engine.driver115
-            if driver and driver.cancel_draw then driver.cancel_draw("weapon_change") end
+            if driver and driver.controller_changed then driver.controller_changed("weapon_change")
+            elseif driver and driver.cancel_draw then driver.cancel_draw("weapon_change") end
             mod.boost.hosted_view=nil
         end
         local function owned()

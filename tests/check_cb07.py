@@ -17,10 +17,10 @@ def fixture(name):
     return (FIXTURES / name).read_text("utf8")
 
 
-def effects(lib):
+def effects(lib, block=None, additional=()):
     mock = fixture("effect.lua")
     assert mock.count("-- EFFECT") == 1
-    source = mock.replace("-- EFFECT", cb.FX.read_text("utf8"))
+    source = mock.replace("-- EFFECT", cb.FX.read_text("utf8") if block is None else block)
     modes = (
         "body", "canonical", "copy", "owner", "mount", "arm",
         "claimed", "engine", "other", "disabled", "changed", "missing_joint",
@@ -30,7 +30,8 @@ def effects(lib):
         "wrong_type", "dead_holder", "wrong_build", "wrong_type_provider", "stale_serial", "pause",
         "unpaid", "late", "late_callback", "no_receipt", "replaced", "lost_provider",
         "expire", "swap", "toggle", "takeover", "after_swap", "shrink",
-    )
+    ) + additional
+    assert len(set(modes)) == len(modes)
     for mode in modes:
         rt = runtime(lib)
         rt.globals().scenario = mode

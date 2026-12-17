@@ -16,14 +16,33 @@ do
         st.cancelled=st.cancelled+1
         report(reason)
     end
-    local function owner(h)
-        return mod.alive and cfg.enabled and host.alive and host.cfg.enabled
-            and host.cache.wp_type==9 and not host.stats.player.leaving
+    -- Cancel unconfirmed actions from the old controller. Neither the paid
+    -- boost ledger nor the phial and energy state belongs to the controller.
+    function d.controller_changed(reason)
+        reason=reason or "controller_changed"
+        d.cancel_draw(reason)
+        boost.intent=nil;boost.key_pending=nil;boost.key_claim=nil
+        boost.action_pending=nil;boost.late_action=nil;boost.current_state=nil
+        boost.input_command=nil;boost.disarmed=true;boost.pad_resync=true
+        if boost.pad_chord then boost.pad_chord.reset() end
+        quick.pending=nil;quick.input=nil;quick.candidate=nil;quick.intent=nil
+        axe.pending=nil;axe.input=nil;axe.candidate=nil;axe.intent=nil
+        if boost.neutral then boost.finish_neutral(reason) end
+        mod.hotkey.release_required=true
+    end
+    function d.bound()
+        return mod.alive and host.alive and host.cache.wp_type==9
             and host.active_plugin and host.active_plugin==host.weapons[9] and host.active_plugin.engine==mod
-            and h and host.input_weapon_is_current(h) and not host.boost.in_tent
+            and host.input_weapon_is_current(mod.cache.hunter)
+    end
+    local function owner(h)
+        return cfg.enabled and host.cfg.enabled and d.bound() and host.live(h)
+            and host.same(h,mod.cache.hunter) and not host.boost.in_tent
             and not host.boost.paused and not boost.paused and not mod.wb14_menu()
     end
     function d.can_settle(ticket)
+        if not d.bound()
+            or (ticket.wb14_generation and ticket.wb14_generation~=host.stats.player.generation) then return false end
         if not ticket.driver_generation then return true end
         return ticket.driver_generation==host.stats.player.generation and owner(mod.cache.hunter)
             and not boost.area_blocked(mod.cache.hunter,false)
