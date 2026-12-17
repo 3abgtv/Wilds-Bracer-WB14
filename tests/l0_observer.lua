@@ -17,7 +17,7 @@ assert(mod.stats.ready and mod.alive,mod.startup.error)
 assert(mod.active_plugin.wp_type==wpType and mod.stats.native2.latest.state=="no_status")
 assert(next(hooks)==nil and not d2dInitCb and not mod.motion_player and not mod.boost.state)
 assert(not mod.gauntlet_model and not mod.hud and not mod.native_hud)
-wpType=4
+wpType=99 -- outside the 14 slots, even if every observer is registered
 tick(2,.05)
 keyState[0x5A]=true
 tick(1,.05)

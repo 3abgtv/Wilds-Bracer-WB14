@@ -36,7 +36,7 @@ do
     assert(savedFiles[cfg].wp03=="common" and not savedFiles[cfg].wp09)
     assert(st.state=="no_native_switch" and st.effective=="weapon")
     assert(anim.prefer("wp03","auto"))
-    assert(not anim.prefer("wp03","bogus") and not anim.prefer("wp12","common"))
+    assert(not anim.prefer("wp03","bogus") and not anim.prefer("wp92","common"))
     local save=json.dump_file
     json.dump_file=function()return false end
     assert(not anim.prefer("wp09","common") and anim.preference("wp09")=="auto")
@@ -84,23 +84,23 @@ do
         if on and failStart or not on and failStop then return false end
         shared=on;log[#log+1]="common:"..tostring(on);return true
     end})
-    anim.register("wp01",{ready=function()return true end,set_enabled=function(id,on,res)
-        assert(id=="wp01" and not shared and res==nil)
+    anim.register("wp91",{ready=function()return true end,set_enabled=function(id,on,res)
+        assert(id=="wp91" and not shared and res==nil)
         if refuse then return false end
         own=on;log[#log+1]="private:"..tostring(on);return true
     end})
     anim.select("wp10");assert(shared and st.effective=="common")
-    anim.select("wp01");assert(not shared and own and #log==2)
-    assert(anim.prefer("wp01","common"))
-    anim.select("wp01");anim.select("wp01")
+    anim.select("wp91");assert(not shared and own and #log==2)
+    assert(anim.prefer("wp91","common"))
+    anim.select("wp91");anim.select("wp91")
     assert(shared and not own and #log==4)
-    assert(anim.prefer("wp01","auto"));anim.select("wp01")
+    assert(anim.prefer("wp91","auto"));anim.select("wp91")
     assert(own and not shared and #log==6)
-    anim.prefer("wp01","common");refuse=true;anim.select("wp01")
+    anim.prefer("wp91","common");refuse=true;anim.select("wp91")
     assert(st.state=="disable_refused" and own and not shared)
-    refuse=false;failStart=true;anim.release();anim.select("wp01")
+    refuse=false;failStart=true;anim.release();anim.select("wp91")
     assert(st.state=="common_failed" and own and not shared)
-    failStart=false;anim.release();anim.select("wp01")
+    failStart=false;anim.release();anim.select("wp91")
     failStop=true;anim.select("wp03")
     assert(st.state=="stop_failed" and shared and not own)
     failStop=false;assert(anim.release() and own and not shared)

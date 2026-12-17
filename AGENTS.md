@@ -1,30 +1,20 @@
 # 给 WB14 贡献 Agent
 
-可直接从 main 派生分支，使用当前仓库的 bench/ 工具，无需第二份 checkout。先读 [CONTRIBUTING](CONTRIBUTING.md) 与 [SDK 和调试手册](bench/DEVELOP.md)。下文的 ../wb14-bench/ 在单目录模式下替换为 ./。完成后执行 python -B bench/kit.py audit，提供已有武器回归和打包结果。不得更改工作流权限或泄露资源。
+先读用户目标、工作区指令、[贡献说明](CONTRIBUTING.md)、[开发者指南](bench/GUIDE.md)、[接口约定](bench/CONTRACT.md) 和 [工具手册](bench/DEVELOP.md)。使用目标分支自带的工具。若两个目录并排，明确指出需要阅读的文件路径，另一个目录不会自动加载本文件。
 
-先读用户目标和目标仓库作用域内的指令。此文件说明工作台用法。两个仓库并排时，须把本文件路径明确告诉 Agent，工具不会自动把本文件加载到另一个仓库。
+## 开始前
 
-## 可复制的任务提示词
+1. 核对 `git status -sb`、`git log -1 --oneline`、`git remote -v` 和目标分支 SHA，保护未提交工作。新观察 SDK 合入 main 前，在包含该 SDK 的 `feat/l0-native-v2` 上派生功能分支。合入后使用最新 main。不要直接改用户 main，不整合 bench 分支。网络遵循用户的代理约束，不能自行启停代理。
+2. 先执行 `python -B tests/check_l0_alpha.py` 与 `python -B bench/wb.py existing l0`。前者验证 1.15、盾斧和操虫棍的观察入口，后者回归盾斧和操虫棍的既有逻辑。禁止用旧太刀作为测试替代。仅执行已审阅的代码，模拟器无法隔离不可信脚本。
+3. 新武器核对本地猎人的真实类型、登记表、Issue 和可用证据。使用 `python -B bench/wb.py new wpNN slug` 一次，再以 `python -B bench/wb.py check wpNN` 验证。只增补二代清单、观察模块、用例及接入记录。不要向旧 WEAPON_REGISTRY 追加武器，不修改 1.x 测试分派。
+4. 维护已有武器前读 [兼容检查](bench/EXISTING.md)。优先复现问题，禁止只改被忽略的生成脚本。使用受信、固定哈希的基线验证盾斧时，仅运行 `existing l0 --release <zip>`。不要自动下载、解压或上传第三方原件。
 
-```text
-请阅读 ../wb14-bench/AGENTS.md、bench 的接口约定及相应开发指南。
-工作目录是 wb14-dev，从最新 upstream/main 派生的功能分支。工具位于 ../wb14-bench。
-目标：[新增武器 / 优化已有武器]；武器与 wp_type 证据：[填写]。
-实测、数据来源及允许使用的资源：[填写]。预期和反例：[填写]。
-先检查分支、未提交改动与现有接口，复现问题或跑基线，再做最小可合并修改。
-提供回归、接入记录、风险、实机验证清单及 PR 草稿。没有授权不要安装、推送或发布。
-```
+## 开发和验收
 
-## 执行顺序
+- 保留完整 Ascendance 1.15。自研武器统一使用 GUI025000。L0 只管理通用资源和护腕动画选择，优先保留武器自带动画。观察插件只接收状态副本，不操作实体，不注入指令，不自行扣费或计时。原生请求与动作接口尚未开放，缺口写入报告。
+- 任何后续战斗接入都要验证普通派生不重复扣费、失败不收费、重开和储备不足行为。按 DEMO 证据核对参数，不猜测动作名、帧、SDK 名称或内存地址，不额外强化，不恢复撤回的原生招式登记。
+- 提交前运行 `python -B bench/kit.py audit`、`python -B bench/selftest.py --l0` 和 `python -B build.py --l0`。补充触发、拒绝、打断、切换与释放测试。不要调低断言。另有受信基线时运行 `python -B bench/selftest.py <zip> --l0`，固定哈希不可自动更新。
+- 用 `git diff --check`、`git diff --cached --check` 与 `git status --short` 核对范围。按 [PR 清单](bench/PR.md) 区分模拟、实机、推断和未验证项。关键项目未验收时保留 Draft。
+- 不得更改工作流权限。禁止修改游戏原件、存档、联机、认证或反作弊。生成引擎、素材、安装包、本机配置不得入库。未经授权不得安装、启动、推送或发布。
 
-1. 核对 `git status -sb`、`git log -1 --oneline`、`git remote -v` 和两边 SHA。保护未提交的工作。功能提交仅放在从 main 派生的分支。不得直接改用户的 main 或将 bench 整分支合入。网络按用户代理约束执行，不能自行启停代理。
-2. 阅读 [开发者指南](bench/GUIDE.md)、[L0 接口](bench/CONTRACT.md)。从目标仓库根执行 `../wb14-bench/.venv/Scripts/python.exe -B ../wb14-bench/bench/wb.py existing`。依赖未装时按 [README](README.md) 准备。只执行审阅过的仓库代码，模拟器不是安全沙箱。
-3. **新增**　先从猎人实际类型、注册表和参考资料核对 ID。未确认不猜。执行 `new wpNN slug` 一次，审阅 build.py 和测试分派，完成生成的插件、用例和接入记录。`check wpNN` 应先通过基础例，再加入本武器的真实行为和反例。
-4. **已有**　读[旧武器路径](bench/EXISTING.md)。操虫棍直接改原生插件。太刀、盾斧优先处理公共层；专属逻辑需要时使用 `adapt wpNN` 和 `existing --release <本地已验证包>`。优先复现失败，记录前后差异。禁止只改被忽略的生成 Lua。不要自动下载、解压或上传第三方原件。
-5. L0 处理手动重开、计时和交接。增幅中再按消耗一豆并重置，不退款；不足不变。普通派生不重复扣。初次动画提交失败不收费。不要假设动作名、帧、参数、SDK 名称或内存地址。按 DEMO 证据给出数值，不额外强化。不要恢复已撤回的原生招式登记。
-6. 回归覆盖当前武器和 `existing` 三把。修改共用逻辑补触发、拒绝、打断、切换及 cleanup。不要调低断言以换取通过。缺私有素材时明确哪些检查不能执行。禁止修改游戏原件、存档、联机、认证或反作弊；安装包、生成引擎和素材默认不提交。
-7. 用 `git diff --check`、`git diff --cached --check` 与 `git status --short` 核对范围。输出[PR 草稿](bench/PR.md)，区分离线通过、真实引擎脚本模拟、游戏实测、推断和未验证。未通过关键验收时标为 Draft。发布和写游戏目录不是开发步骤。
-
-## 工作台维护者
-
-只维护工具时在 bench 分支工作。主线 L0 更新后先核对上游差异，保持 `src/` 与目标 main 一致，更新基线和文档。运行 `python -B bench/selftest.py`，如有受信的基线包再运行 `python -B bench/selftest.py <zip>`。固定哈希只对应一个经过审查的发布包，不能根据用户提供的未知压缩包自动更新。新接入一把武器后，把它纳入已有武器回归矩阵。
+仅维护历史工作台时使用 bench 分支，先核对上游差异。新增二代武器必须纳入观察包和自动回归。

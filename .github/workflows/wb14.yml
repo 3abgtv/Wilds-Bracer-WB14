@@ -1,7 +1,7 @@
 name: WB14
 on:
   pull_request:
-    branches: [main, bench]
+    branches: [main, bench, feat/l0-native-v2]
   push:
     branches: [main, bench]
   workflow_dispatch:
@@ -21,8 +21,11 @@ jobs:
       - name: Install Lua runtimes
         run: |
           python -m pip install --only-binary=:all: -r bench/requirements.txt
-      - name: Check SDK, claims, resources and new plugins
-        run: python -B bench/kit.py audit
+      - name: Check observer SDK, claims, resources and every registered weapon
+        run: |
+          python -B bench/kit.py audit
+          python -B bench/selftest.py --l0
+          python -B build.py --l0
       - name: Test native L0 and 1.15 observer without hosted Long Sword
         run: |
           python -B tests/check_l0_alpha.py
@@ -31,7 +34,7 @@ jobs:
         run: |
           curl --fail --location --retry 3 --max-time 150 -o "$RUNNER_TEMP/base.zip" https://github.com/OranImp/Wilds-Bracer-WB14/releases/download/v1.2.2-test/WB14-AllWeapons-Fluffy.zip
           echo "39ae5c6499bdfbb690587a033cc3b86633c7cd614bf1b28e94a6c77e873ee806  $RUNNER_TEMP/base.zip" | sha256sum -c -
-      - name: Test hosted modules and standalone Fluffy builds
+      - name: Test Charge Blade and Insect Glaive compatibility only
         run: |
           python -B bench/selftest.py "$RUNNER_TEMP/base.zip" --l0
           python -B bench/wb.py existing l0 --release "$RUNNER_TEMP/base.zip"

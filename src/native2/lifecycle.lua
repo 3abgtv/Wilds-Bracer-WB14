@@ -50,13 +50,15 @@ do
         mod.input.update()
         mod.native2.tick(now)
         local p=mod.active_plugin
-        if mod.cfg.enabled and p and p.on_tick then p.on_tick(mod,now) end
+        if p and p.on_tick and (mod.cfg.enabled or p.observer_sdk) then p.on_tick(mod,now) end
     end
+    local standalone_keys={}
+    for n=0,13 do standalone_keys[n+1]=("WildsBracer_Wp%02d"):format(n) end
     local function tick()
         if not mod.alive then return end
-        if _G.WildsBracer_All or _G.WildsBracer_Wp03 or _G.WildsBracer_Wp09 or _G.WildsBracer_Wp10 then
-            mod.shutdown()
-            return
+        if _G.WildsBracer_All then mod.shutdown();return end
+        for _,key in ipairs(standalone_keys) do
+            if _G[key] then mod.shutdown();return end
         end
         local ok,err=pcall(sample)
         if not ok then

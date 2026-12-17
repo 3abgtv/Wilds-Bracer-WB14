@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -27,11 +28,13 @@ NATIVE_SHARED_DIR = ASSETS_DIR / "native_shared"
 
 VERSION = "1.2.2"
 L0_VERSION = "2.0.0-alpha.1"
+# Only the original three modules use the 1.x SDK and the old package builder.
 SDK_VERSION = "1.0.0"
+L0_SDK_VERSION = "2.0.0-alpha.1"
+LEGACY_KEYS = frozenset(("wp03", "wp09", "wp10"))
 
 
 def sdk_compatible(minimum: str) -> bool:
-    import re
     if not isinstance(minimum, str) or not re.fullmatch(r"(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)", minimum):
         return False
     need = tuple(map(int,minimum.split(".")))
@@ -121,6 +124,8 @@ def collect_hud_files() -> dict[str, bytes]:
 
 
 def assemble_lua(weapon_keys: list[str], script_tag: str, global_key: str) -> str:
+    if set(weapon_keys) - LEGACY_KEYS:
+        raise ValueError("New weapons require the L0 observer SDK and build.py --l0")
     parts = [
         f"-- Wilds Bracer WB14 ({script_tag}) v{VERSION}",
         f"if _G['{global_key}'] then pcall(_G['{global_key}'].shutdown) end",
@@ -292,6 +297,57 @@ def build_target(weapon: str | None = None, build_all: bool = False, build_all_s
     return manifest
 
 
+def check_observer_source(source: str, name: str) -> None:
+    """Catch accidental old APIs even in untested branches. This is not a Lua sandbox."""
+    # Mask comments and ordinary string literals, keeping line numbers for diagnostics.
+    ignored = r"""--\[(=*)\[.*?\]\1\]|--[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'"""
+    code = re.sub(ignored, lambda m: "\n" * m[0].count("\n") + " ", source, flags=re.S)
+    forbidden = (r"\b(?:mod|sdk|reframework|re|d2d|imgui|draw|_G|require|loadfile|dofile|"
+                 r"register_weapon|motion_player|gauntlet_model|native_hud|set_field|set_native_field|"
+                 r"changeActionRequest|changeMotion|instantiate|wp03_engine)\b"
+                 r"|\b(?:boost|input|hud|perf)\s*[.:\[]")
+    match = re.search(forbidden, code)
+    if match:
+        line = code.count("\n", 0, match.start()) + 1
+        raise ValueError(f"{name}:{line}: unsupported observer API {match[0]!r}. See bench/CONTRACT.md")
+
+
+def l0_observers() -> dict[str, dict]:
+    """Discover every observer by its manifest. Reject silently ignored 1.x additions."""
+    if set(WEAPON_REGISTRY) != LEGACY_KEYS:
+        raise ValueError("WEAPON_REGISTRY is frozen for SDK 1.x. Migrate new weapons using bench/CONTRACT.md")
+    old = {p.name for p in (SRC_DIR / "weapons").glob("*.lua")}
+    if old != {Path(item["module"]).name for item in WEAPON_REGISTRY.values()}:
+        raise ValueError("Unexpected legacy module. Use src/native2/weapons for new observers")
+    directory = SRC_DIR / "native2/weapons"
+    found = {}
+    modules = set()
+    for path in sorted(directory.rglob("*.json")):
+        key = path.stem
+        if path.parent != directory or path.resolve() != path or not re.fullmatch(r"wp(?:0[0-9]|1[0-3])", key) or key in LEGACY_KEYS:
+            raise ValueError(f"Invalid or reserved observer ID: {key}")
+        data = json.loads(path.read_text("utf-8-sig"))
+        fields = {"id", "module", "sdk", "hud", "bracer_animation"}
+        if not isinstance(data, dict) or set(data) != fields or data["id"] != key:
+            raise ValueError(f"Invalid observer manifest: {path.name}")
+        if data["sdk"] != L0_SDK_VERSION:
+            raise ValueError(f"Incompatible observer SDK: {key} requires {L0_SDK_VERSION}")
+        if data["hud"] != "GUI025000" or type(data["bracer_animation"]) is not bool:
+            raise ValueError(f"{key} requires GUI025000 and a boolean bracer_animation capability")
+        module = data["module"]
+        if not isinstance(module, str) or not re.fullmatch(key + r"_[a-z][a-z0-9_]{0,39}\.lua", module):
+            raise ValueError(f"Bad observer module name: {key}")
+        file = directory / module
+        if not file.is_file() or file.resolve() != file:
+            raise ValueError(f"Missing or linked observer: {module}")
+        check_observer_source(file.read_text("utf8"), module)
+        modules.add(file)
+        found[key] = data
+    if set(directory.rglob("*.lua")) != modules:
+        raise ValueError("Unregistered Lua source in src/native2/weapons")
+    return found
+
+
 def build_l0(out: Path) -> Path:
     """Build only the observer. No weapon engines, legacy HUD or private assets."""
     modules = (
@@ -299,23 +355,30 @@ def build_l0(out: Path) -> Path:
         "core/command_result.lua", "core/input.lua", "ui/locales.lua",
         "native2/host.lua", "../tools/wp03_ascendance_115.lua",
         "native2/ability.lua", "native2/gauntlet_animation.lua",
-        "native2/registration.lua", "native2/lifecycle.lua",
+        "native2/sdk.lua",
     )
     parts = [
         f"-- WB14 L0 {L0_VERSION} (observation only)",
         "if _G.WildsBracer_L0Native2 then return _G.WildsBracer_L0Native2 end",
         "local mod={GLOBAL_KEY='WildsBracer_L0Native2',",
-        f"    VERSION='{L0_VERSION}',SDK_VERSION='{SDK_VERSION}',",
+        f"    VERSION='{L0_VERSION}',SDK_VERSION='{L0_SDK_VERSION}',",
         "    CONFIG_FILE='wb14_l0_native2_config.json',STATUS_FILE='wb14_l0_native2_status.json'}",
         "local function initialize_runtime()",
     ]
     parts.extend((SRC_DIR / name).read_text("utf8") for name in modules)
+    for key, meta in l0_observers().items():
+        own = "true" if meta["bracer_animation"] else "false"
+        parts.extend((f"-- OBSERVER {key}",
+                      f"mod.native2.register_observer('{key}','{meta['sdk']}',{own},(function(mod)",
+                      (SRC_DIR / "native2/weapons" / meta["module"]).read_text("utf8"),
+                      "end)())"))
+    parts.extend((SRC_DIR / f"native2/{name}.lua").read_text("utf8") for name in ("registration", "lifecycle"))
     parts.extend(("end", (SRC_DIR / "core/bootstrap.lua").read_text("utf8"),
                   "initialize_bootstrap(mod,initialize_runtime)", "return mod", ""))
     out.mkdir(exist_ok=True, parents=True)
     target = out / f"WB14-L0-{L0_VERSION}.zip"
     info = (f"name=WB14 L0 (developer observer)\nversion={L0_VERSION}\nauthor=WB14 contributors\n"
-            "description=Native diagnostics only. Do not combine with other WB14 packages.\n")
+            f"description=Observer SDK {L0_SDK_VERSION}. Do not combine with other WB14 packages.\n")
     with zipfile.ZipFile(target, "w") as archive:
         archive.writestr(zipfile.ZipInfo("modinfo.ini"), info)
         archive.writestr(zipfile.ZipInfo("reframework/autorun/wb14_l0_native2.lua"), "\n".join(parts))
@@ -334,6 +397,10 @@ def main():
         target = build_l0(DIST_DIR)
         print(f"BUILT {target.name} sha256={sha256(target.read_bytes())}")
         return
+    if args.weapon and args.weapon not in LEGACY_KEYS:
+        ap.error("New weapons use build.py --l0")
+    if set(WEAPON_REGISTRY) != LEGACY_KEYS:
+        ap.error("WEAPON_REGISTRY is frozen for SDK 1.x. Use bench/wb.py new")
     if not args.weapon and not args.all:
         res = build_target(None, True, True)
     else:

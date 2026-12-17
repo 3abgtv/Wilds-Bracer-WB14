@@ -14,7 +14,8 @@ python -B bench/wb.py existing l0
 python -B bench/selftest.py --l0
 ```
 
-- 产物为 `dist/WB14-L0-2.0.0-alpha.1.zip`。只读观察包与现有武器构建目标独立，原有 SDK 版本保持 1.0.0。
+- 产物为 `dist/WB14-L0-2.0.0-alpha.1.zip`。观察包使用 [SDK 2.0.0-alpha.1](../bench/CONTRACT.md)。原有 1.0.0 版 SDK 仅保留历史兼容路径。观察包清单必须与预发布 SDK 精确匹配。
+- [新增武器](../bench/GUIDE.md)使用 `bench/wb.py new wpNN slug`，新增模块自动编入统一观察包。`check wpNN` 直接执行该包的入口。检测到任一旧独立武器包或旧统一包时，观察包自动退出。
 - 直接运行打包后的入口，在 Lua 5.1 和 5.4 分别模拟太刀、盾斧、操虫棍开局。检查切换、暂停、帐篷、失控、卸载、收刀输入观测、禁用或缺失的能力、按键隔离、动画切换失败及恢复。太刀只模拟 1.15 暴露的状态接口，未加载旧太刀。
 - `existing l0` 和 `selftest.py --l0` 另行回归原有盾斧、操虫棍和公共代码。使用经核验的基线 ZIP 时，运行 `python -B bench/wb.py existing l0 --release <zip>`、`python -B bench/selftest.py <zip> --l0` 和 `python -B bench/kit.py pack l0 <zip> --ci`。仅从托管引擎中执行盾斧。只用 `build.py --l0` 生成本版开发包。
 

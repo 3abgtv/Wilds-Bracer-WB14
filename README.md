@@ -1,5 +1,7 @@
 # WB14 L0 2.0.0-alpha.1
 
+**新增武器请从 [L0 观察 SDK 2.0.0-alpha.1 开发指南](bench/GUIDE.md) 开始。** 本 SDK 合入主线前，以 `feat/l0-native-v2` 为基线。运行 `python -B bench/wb.py demo` 即可离线验证生成器。新增插件统一使用 GUI025000，旧 SDK 1.x 仅用于兼容回归。
+
 本分支提供独立的 L0 原生状态观察包。用 `python -B build.py --l0` 构建，用 `python -B tests/check_l0_alpha.py` 离线验证。详见 [alpha 开发说明](docs/L0_ALPHA.md)。
 
 完整太刀由 Ascendance 1.15 自行驱动。新包只读取原生状态和新版 GUI025000，尚未验证跨武器原生激活及通用护腕接管。请勿与其他 WB14 脚本叠装。下方 1.2.2 文件仅供查阅历史版本，不用于验证本分支的太刀。
@@ -8,7 +10,7 @@
 
 [MIT License](LICENSE) · [适用范围](CONTRIBUTING.md#开源许可)
 
-[参与开发](CONTRIBUTING.md) · [14 武器认领](docs/registry/weapons.csv) · [SDK 与独立测试包](bench/DEVELOP.md) · [Agent 指南](AGENTS.md)
+[参与开发](CONTRIBUTING.md) · [14 武器认领](docs/registry/weapons.csv) · [SDK 与观察包](bench/DEVELOP.md) · [Agent 指南](AGENTS.md)
 
 > **v1.2.2-test 全量预发布** 已撤回新招式登记和派生提示试验。修订 B、C 在使用一闪时出现闪退，请勿混装。保留增幅 HUD 和招式操作。
 

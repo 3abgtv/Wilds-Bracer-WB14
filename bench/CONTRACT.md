@@ -1,35 +1,59 @@
-# WB14 接口约定 · v1.2.2 基线
+# L0 观察 SDK 2.0.0-alpha.1 接口
 
-本页描述原生武器插件。以目标分支的源代码和实测为准。先查调用点和返回值，避免从名称猜测 SDK 接口。
+本阶段开放只读观察。新插件可以核对武器切换、按键、原生储备和状态变化。动作请求、扣费、计时、命中结算与护腕接管尚未开放。需要这些能力时在接入记录里注明缺口，保留 Draft。
 
-## 归属与生命周期
+## 注册和版本
 
-| 接口 | 触发时机和要求 |
+运行 [生成器](GUIDE.md) 后，`src/native2/weapons/wpNN.json` 与同目录的 Lua 模块配对。下例只说明文件格式。
+
+```json
+{
+  "id": "wp00",
+  "module": "wp00_sample.lua",
+  "sdk": "2.0.0-alpha.1",
+  "hud": "GUI025000",
+  "bracer_animation": false
+}
+```
+
+- `id` 必须与文件名和实测武器类型一致。范围 wp00 至 wp13。wp03、wp09、wp10 已由内置观察器占用。
+- 预发布 SDK 精确匹配 [build.py](../build.py) 的 `L0_SDK_VERSION`。构建器收集全部清单，在动画选择器初始化前注册，入口只有一份。旧 `WEAPON_REGISTRY` 和 `SDK_VERSION=1.0.0` 仅服务历史兼容构建。
+- 自研武器统一使用新版 GUI025000。当前只能读取 HUD 模式，不能由模式推断画面可见。插件无绘制入口，不提供 D2D 回退。
+- `bracer_animation` 表示武器是否自带护腕动画。没有填 `false`，由 L0 等待通用资源可用。有则填 `true`，默认保留自带。F9 可保存切换偏好，只有自带动画可安全停用、通用方就绪时才允许切换。布尔声明本身无法关闭武器动画。武器招式始终归武器。
+
+## 回调
+
+模块返回一个函数。示例统计新按下的增幅键。
+
+```lua
+return function(state, sample)
+    state.last_gauge = sample.gauge
+    if sample.boost_pressed then
+        state.presses = (state.presses or 0) + 1
+    end
+end
+```
+
+[宿主](../src/native2/sdk.lua) 只向函数传入本武器的诊断表和本次采样的标量副本。函数不持有猎人对象。用 `state` 保存小量可序列化的数据，勿缓存跨武器或跨角色状态。诊断读取位置为 `wb14_l0_native2_status.json` 的 `observers.wpNN`。状态随公共诊断刷新，未承诺每帧落盘。
+
+| 字段 | 语义与限制 |
 |---|---|
-| `mod.register_weapon(p)` | [player.lua](../src/core/player.lua) 以数字 `wp_type` 为键。`id` 用小写 wpNN，`name` 和 `name_zh` 供展示。只注册一次，代码放在局部 do 块中，防止拼接后变量泄漏。 |
-| `p.install(m)` | 可选，在注册阶段调用。猎人此时可能尚未存在。不要在此附加动作库或每次切换重新装钩子。 |
-| `p.on_activate(m)` | 猎人和武器缓存更新后执行。绑定本次对象、检验依赖，成功才将 `p.ready` 置真。之后由 L0 交接储备。 |
-| `p.on_tick(m,now)` | [lifecycle.lua](../src/lifecycle.lua) 调用，仅当前活动插件。`now` 为秒。校验 owner、暂停、帐篷和就绪状态，读取已有输入缓冲。 |
-| `p.on_boost_start(m)` / `p.on_boost_end(m,reason)` | 手动重开会直接收到新的开始通知，不保证中间先结束。一次性音效、模型和事件按 serial 去重。 |
-| `p.on_teardown(m,reason)` | 换武器、对象失效和关停都需幂等清理。取消本插件的待处理请求、恢复速度与约束、释放引用、重置 ready。L0 依 owner 拆卸动作库。 |
-| `p.draw_menu(m,t)` | 可选。只做设置展示。输入读取与扣费不要放在绘制回调。 |
+| `weapon`、`time` | 当前武器编号与本次更新的进程时钟秒数。不可当作原生增幅倒计时。 |
+| `gauge`、`condition` | 最近一次有效的原生储备和状态。常规采样约 0.2 秒，输入可提前触发读取。连续回调可能共享同一读数。 |
+| `hud_mode` | 最近可读取的 GUI025000 模式，可能为空。 |
+| `boost_pressed`、`driver_pressed`、`dodge_pressed` | 本次输入更新的按下沿，包含对应键鼠和手柄配置。只证明观察到了输入。 |
+| `action_seq` | 观察模式按动作对象或名称变化更新。同名同对象重入可能无法识别。不能替代连续帧编号或增幅重开序号。 |
 
-## 输入和扣费
+仅对本地有效猎人和已启用的当前武器回调。暂停、帐篷、菜单、改键或原生能力不可用时停止观察并清除本次状态。切换、失控与卸载同样清理。回调异常会记录错误并停用该插件，重新切入再初始化。
 
-1. 通过 `m.input.peek()` 查看，按语义类型 `m.input.consume("boost")` 或 `consume("driver")` 成功后处理一次。保留改键、控制器预设、菜单拦截和组合键优先级。避免抢占游戏普通按键。键鼠单键用 `hotkey.get(slot,wpId)` 读取武器覆盖，缺省回退通用设置。手柄通过 `input.pad_chords(...,wpId)` 按武器读取配置，缺省回退通用规则。手柄预设 4 使用按位 1、2、4、8，分别对应切换冲刺、锁定目标、收刀或冲刺、重置视角或道具选择。驱动保留双攻击要求。
-2. 手动增幅通过 `m.boost.can_activate()` 和 `m.boost.activate(reason)`。已开启时按一次立即消费下一豆，旧时长舍弃；长按不能重复扣。无整豆则保留原计时。已增幅的普通派生不得再次调用 activate。无手动退款。`deactivate(false,reason)` 只用于明确结束。
-3. [状态机](../src/boost/state.lua) 持有储备上限 300、每豆 100、基础 25 秒、强化持续与暂停规则。活动计时独立于命中回能，切武器只交接储备。不要另写时钟或在插件中直接赋值 `reserve/remaining/serial`。测试可显式设置初始状态。
-4. 读取 `m.boost.current()`、`m.boost.is_active()`，区分 inactive、active、ending。结束收尾不能开启新派生。托管武器由 `weapon_host` 调用自己的状态适配器，避免在原生状态上重复结算。
+## 从 SDK 1.x 迁移
 
-## 动作、打击和表现
+| 旧依赖 | 当前处理 |
+|---|---|
+| 在 `WEAPON_REGISTRY` 加项、手工注册、修改测试分派 | 用 `new` 创建清单、模块、用例和报告。迁移已有提交时先在干净功能分支生成，再移入可复用代码。 |
+| `input.peek/consume`、`boost.activate` | 只观察输入沿。原生请求接口尚未开放。 |
+| `boost.current/state`、固定消耗和时长 | 读取上表的原生样本。计时、消费、回复与等级由原生系统裁决。 |
+| `stats.perf.ticks`、增幅 `serial`、动作进入钩子 | 需要严格逐帧判定的逻辑先留在独立研究用例中，等待可靠的宿主接口。 |
+| 自建 HUD、生成护腕、注册音画钩子 | 交给 L0 管理公共资源，只声明已核实的能力。 |
 
-- [动作库池](../src/core/motion_banks.lua) 的 `m.motion_banks.attach(m.cache.motion,familyKey,bankPath,{bankID},p.id)` 使用本次所有者。资源、空闲库号和 motion ID 需有证据。加载失败时退出本次请求，不替换原招。不要复制 wp10 的库号。
-- [播放器](../src/core/motion_player.lua) 的 `m.motion_player.play(spec)` 返回成功时可能仅进入等待。参考 [wp10 的 play_ex](../src/weapons/wp10_insect_glaive.lua) 设置 `bank_id/mot_id/stage/end_frame/carrier/can_enter/on_entered/on_finished`。首次启动若有动画，进入确认后才扣费，取消、拒绝或超时不得扣费。旧回调必须核对动作和当前 owner。
-- `p.get_damage_mod(m,hit,atk,boosted)` 对不属于本招的命中返回 nil；已验证的修正可返回含 `mv_scale` 或 `hitstop_map` 的表，参照 [damage.lua](../src/combat/damage.lua)。`p.on_attack_hit(m,hit,act)` 不能重复结算共享命中回能。按 DEMO 核对分段、伤害、体力、卡肉，无额外全局强化。
-- `p.is_offset_window(m,act,cat,idx,short,frame)` 返回是否处于已验证抵消窗口，`p.on_offset_success(m,act,frame)` 仅处理成功事件。无证据不要自行添加霸体或无敌。
-- 共享增幅条、护腕、音效、镜头规则优先扩展 `presentation.lua`、`boost_audio.lua`、`gauntlet_model.lua` 和现有 UI。D2D 未就绪时不能抢先绘制简易条。引擎调用只作用于本地猎人。
-- 热路径避免写盘、反复反射查找、全骨骼遍历和重复建库。记录冷启动、连续播放、切换及退出耗时。连续十次操作可用 P99 ≤ 2 ms、无新增 >100 ms 停顿作回归目标；离线模拟不能代替测量。
-
-## 自查
-
-`check` 和 `existing` 只覆盖各自测试。新增有条件的派生须补一正一反、长按与松手、受击取消、动作失败及换武器用例。各级都不修改原始 PAK、EXE、存档，不接入联机、认证或反作弊。共用能力不足时先说明缺口，补 L0 接口和三武器回归，再接插件。
+构建时的静态检查用于发现误用，无法隔离任意 Lua。审阅陌生代码后再运行。不要访问游戏写入接口、自建结算或重新挂接旧太刀。

@@ -32,16 +32,15 @@ def run(build, args):
     if "function mod.wb14_pad(" not in bridge or "@ID@" not in bridge:
         raise SystemExit("Review bridge extraction")
     # The native 1.15 observer has its own suite. Never substitute a hosted LS.
-    l0 = args.key=="l0"
-    keys = ["wp09","wp10"] if l0 else ["wp03","wp09","wp10"] if args.key=="all" else [args.key]
-    hosted = ("wp09",) if l0 else ("wp03","wp09")
-    registry = [k for k in build.WEAPON_REGISTRY if not l0 or k!="wp03"]
-    combined = build.assemble_lua(sorted(registry),"all","WildsBracer_All")
+    if args.key not in ("l0","wp09","wp10"):
+        raise SystemExit("Use tests/check_l0_alpha.py for the native 1.15 observer")
+    keys = ["wp09","wp10"] if args.key=="l0" else [args.key]
+    hosted = ("wp09",)
+    combined = build.assemble_lua(["wp09","wp10"],"all","WildsBracer_All")
     stub = m["HOSTED_ENGINE_STUB"]
-    if l0:
-        stub = stub[stub.index('package.loaded["wb14.wp09_engine"]'):]
-        if "wp03_engine" in stub or "wp03_engine" in combined:
-            raise SystemExit("Unexpected hosted Long Sword in L0 regression")
+    stub = stub[stub.index('package.loaded["wb14.wp09_engine"]'):]
+    if "wp03_engine" in stub or "wp03_engine" in combined:
+        raise SystemExit("Unexpected hosted Long Sword in L0 regression")
     for key in keys:
         header = m["MOCK_HEADER"].replace("local wpType=10","local wpType="+str(int(key[2:])))
         standalone = build.assemble_lua([key],key,"WildsBracer_"+build.WEAPON_REGISTRY[key]["code"])
@@ -73,20 +72,20 @@ def run(build, args):
                     raise SystemExit(key+" refinement has no effect. Implement it before testing.")
                 engines[key]=updated
                 print("Applied",refine.__name__)
-        print("Verified v1.2.2-test hosted scripts. Testing CURRENT checkout L0.")
+        print("Verified v1.2.2-test Charge Blade. Testing wp09/wp10 compatibility.")
     else:
         engines = {k:build.WEAPON_REGISTRY[k]["engine_src"].read_text("utf8")
                    for k in hosted}
         print("Testing locally generated engines, not the release.")
     checks = literals(root/"tools/test_p0.py",{"CHECKS"})["CHECKS"]
     # CHECKS changes weapons; always execute all initial-owner combinations.
-    for wp in ((9,10) if l0 else (3,9,10)):
+    for wp in (9,10):
         rt = runtime(lua54)
         for name, src in engines.items():
             rt.execute("package.preload['wb14."+name+"_engine']=function(...)\n"+src+"\nend")
         header = m["MOCK_HEADER"].replace("local wpType=10",f"local wpType={wp}")
         test = root/"tests"/f"wp{wp:02}_host.lua"
-        body = ("local excludeHostedLS=true\n" if l0 else "") + checks
+        body = "local excludeHostedLS=true\n" + checks
         if test.is_file():
             anchor="tick(30,.1)"
             if body.count(anchor)!=1:
