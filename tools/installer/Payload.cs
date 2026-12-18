@@ -12,16 +12,13 @@ namespace WB14.Setup
 {
     internal sealed class Payload
     {
-        internal const string Version = "2.0.0-rc.3";
-        internal const string PlayerSha = "1f0ba8db8dce4dacf7f31b9a71f283061910f349a1918cadc2cd26a803cce6c6";
-        internal const string ManifestSha = "90d54eeafcd012d39e3d0fcd529d27fe20e21fb8c8668ee75f8b5e0152558f9d";
+        internal const string Version = "2.0.0-rc.3-hotfix.1";
+        internal const string PlayerSha = "20b9996da1cdbcfaf64d58f8d395199ac337181b794ba98d53cf8d3405add9a0";
+        internal const string ManifestSha = "ae33ba04f0d2f9a8365f21ba56dec0c942ffe862e7c2e5e2a311a50c6f23bafd";
+        internal const string InitialMainSha = "1806ed6813ba22d7d720d5d28f518e0396577f2f4b6313c56ad7040a5fc07bb3";
         internal const string AscSha = "1a7d27e2297ce00ce586fe4876a4e16b23a692e5fdad096fe12465416c47965b";
         internal const string IndexSha = "7aedef6ff397ffdce44e18f7a013b44192c8474b2f3b12ce9454be7ac84c86cf";
         internal const string D2DHash = "0b64586c8e7903eb9cabd4b5c30c0544b528e3898aed9e44cb8f37e14246aa94";
-        internal static readonly string[] RefHashes = {
-            "230886a5bef0c34bac89e76d114d5ab251c59380d10ee34502a5201c4d2514b2",
-            "748d6543b45a5ddd6b2d5170d1ba16ed56219c7f0d52141797a95c3bda189e5f"
-        };
         internal const string Main = "reframework/autorun/wb14_all_weapons_boost.lua";
         internal const string Engine = "reframework/autorun/wb14/wp09_engine.lua";
         internal const string Ref = "dinput8.dll";
@@ -34,7 +31,7 @@ namespace WB14.Setup
         {
             return Files.ContainsKey(key) || Asc.ContainsKey(key) || key == Ref || key == D2D || key == Config;
         }
-        private static byte[] Resource(string key, string hash)
+        internal static byte[] Resource(string key, string hash)
         {
             using (var source = Assembly.GetExecutingAssembly().GetManifestResourceStream(key))
             {
@@ -50,7 +47,7 @@ namespace WB14.Setup
             var manifest = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(
                 Guard.Utf8.GetString(Resource("manifest.json", ManifestSha)));
             var hashes = (Dictionary<string, object>) manifest["files"];
-            Guard.Require((string) manifest["version"] == Version &&
+            Guard.Require((string) manifest["player_build"] == Version &&
                               (string) manifest["required_ascendance"] == AscSha,
                           "玩家版清单版本不同。");
             foreach (var line in Guard.Utf8.GetString(Resource("asc.sha256", IndexSha)).Split('\n'))
@@ -115,12 +112,13 @@ namespace WB14.Setup
         }
         internal static bool Known(string key, string hash)
         {
-            return key == Ref ? RefHashes.Contains(hash) : key == D2D && hash == D2DHash;
+            return key == Ref ? RefBuilds.Trusted.ContainsKey(hash) : key == D2D && hash == D2DHash;
         }
         internal static byte[] Library(string file, string key, Log log)
         {
             var data = Guard.ReadAll(file, 96 * 1024 * 1024);
             string name = Path.GetFileName(key);
+            string revision = null;
             if (file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
                 using (var z = new ZipArchive(new MemoryStream(data, false), ZipArchiveMode.Read))
@@ -130,6 +128,19 @@ namespace WB14.Setup
                         z.Entries.Where(x => Guard.IgnoreCase.Equals(Path.GetFileName(x.FullName), name)).ToList();
                     Guard.Require(items.Count == 1, "请提供仅含一个 " + name + " 的前置包，或指定对应 DLL。");
                     Guard.Relative(items[0].FullName.Replace('\\', '/'));
+                    if (key == Ref)
+                    {
+                        var metadata = z.Entries
+                                           .Where(x => Guard.IgnoreCase.Equals(Path.GetFileName(x.FullName),
+                                                                               RefBuilds.RevisionFile))
+                                           .ToList();
+                        Guard.Require(metadata.Count <= 1, "前置包包含重复的 REFramework 版本文件。");
+                        if (metadata.Count == 1)
+                        {
+                            revision = RefBuilds.ParseRevision(Guard.Utf8.GetString(Unpack(metadata[0], 256)));
+                            Guard.Require(revision != null, "前置包中的 REFramework 版本文件无效。");
+                        }
+                    }
                     data = Unpack(items[0], 64 * 1024 * 1024);
                 }
             }
@@ -137,6 +148,13 @@ namespace WB14.Setup
             log.Write(name + " 来源 " + file + " SHA-256 " + hash);
             Guard.Require(Known(key, hash),
                           name + " 与助手已核验的版本不符。请按原作者说明手动安装适合当前游戏的版本。");
+            if (key == Ref)
+            {
+                var expected = RefBuilds.Trusted[hash];
+                Guard.Require(revision == null || expected == revision,
+                              "前置包中的 REFramework 版本与 DLL 不一致。");
+                log.Write("前置包已核验 " + RefBuilds.Label(expected) + " " + expected);
+            }
             return data;
         }
     }

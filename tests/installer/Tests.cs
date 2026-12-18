@@ -432,11 +432,119 @@ namespace WB14.Setup
                 output.Dispose();
             }
         }
+        static void PriorPlayer(Profile p)
+        {
+            var before = Preview(p, Mode.Install);
+            Check(before.Matches == 244 && before.Different == 1 && !before.CanRun, "rc.3 explicit upgrade");
+            Check(before.Results.Any(x => x.Name == Payload.Main && x.Status == "初版 rc.3"),
+                  "recognize old player");
+            var fix = Preview(p, Mode.Install, true);
+            Check(fix.Changes.Count == 1 && fix.Changes[0].Path == Payload.Main &&
+                      fix.Changes[0].Before == Payload.InitialMainSha,
+                  "only the entry is updated");
+            Transaction.Fault = (step, i) =>
+            {
+                if (step == "after" && i == 0) throw new IOException("interrupted upgrade");
+            };
+            Reject(() => Apply(fix), "已撤回");
+            Transaction.Fault = null;
+            Check(!p.Pending && Guard.Digest(p.Destination(Payload.Main)) == Payload.InitialMainSha,
+                  "old entry intact");
+            Apply(fix);
+            var scan = Preview(p, Mode.Scan);
+            Check(scan.Matches == 245 && scan.Managed == 1 && !Preview(p, Mode.Install).CanRun,
+                  "upgrade ownership");
+            Check(!Preview(p, Mode.Uninstall, false, true).CanRun, "do not separate shared files on restore");
+            var undo = Preview(p, Mode.Uninstall);
+            Check(undo.Changes.Count == 1 && undo.Kept == 244, "leave hand-installed files alone");
+            Apply(undo);
+            Check(!p.Pending && Guard.Digest(p.Destination(Payload.Main)) == Payload.InitialMainSha,
+                  "manual rollback");
+        }
+
+        static void Framework(Profile p, string home, string[] args)
+        {
+            const string old = "b47842c471fc6f821dd38a1447864b7bedab3881";
+            const string first = "d7d59ad162ad6e3900859d3a7b6773dbf60001aa";
+            const string newer = "c79beac7c6e7cc9b12c4931006fba33d731a5adf";
+            const string prefix = "[2026-12-18 10:15:00.012] [REFramework] [info] Commit hash: ";
+            Check(RefBuilds.BeforeFix(old) && !RefBuilds.BeforeFix(first), "01427 vs 01428");
+            Check(RefBuilds.Label(old).Contains("01427") && RefBuilds.Label(newer).Contains("01473"),
+                  "tag mapping");
+            Check(RefBuilds.ParseRevision("\ufeff" + old.ToUpperInvariant() + "\r\n") == old &&
+                      RefBuilds.ParseRevision(old + "0") == null,
+                  "revision validation");
+            Check(RefBuilds.LastRun("Commit hash: " + old) == null &&
+                      RefBuilds.LastRun(new string('\n', 20) + prefix + old) == null,
+                  "reject unrelated log text");
+            Check(RefBuilds.Embedded(Guard.Utf8.GetBytes(old + "\n" + first)) == null, "ambiguous revisions");
+            Check(RefBuilds.Embedded(Guard.Utf8.GetBytes(old + "1")) == null, "bounded tokens");
+            var rev = Guard.Under(p.Root, RefBuilds.RevisionFile);
+            var log = Guard.Under(p.Root, RefBuilds.LogFile);
+            ChangeFile(rev, Guard.Utf8.GetBytes(newer + "\r\n"));
+            ChangeFile(log, Guard.Utf8.GetBytes(prefix + old + "\r\nsensitive fixture line"));
+            var missing = Preview(p, Mode.Scan);
+            Check(missing.Dependencies == 0 && missing.RefDescription.Contains("缺失") && missing.VersionWarning,
+                  "neither a log nor manifest can prove a DLL exists");
+            var bytes = File.ReadAllBytes(Guard.Under(p.Root, Guard.GameExe));
+            bytes[151] = 0x20;
+            var dll = p.Destination(Payload.Ref);
+            ChangeFile(dll, bytes.Concat(Guard.Utf8.GetBytes(old)).ToArray());
+            var stale = Preview(p, Mode.Scan);
+            Check(stale.Dependencies == 0 && stale.RefDescription.Contains("01427") &&
+                      stale.RefDescription.Contains("版本较旧") && stale.VersionWarning,
+                  "old embedded revision");
+            Reject(() => Payload.Library(dll, Payload.Ref, p.Trace), "不符");
+            ChangeFile(dll, bytes.Concat(Guard.Utf8.GetBytes(newer)).ToArray());
+            var forged = Preview(p, Mode.Scan);
+            Check(forged.Dependencies == 0 && forged.RefDescription.Contains("01473") &&
+                      forged.RefDescription.Contains("未核验") && forged.VersionWarning,
+                  "metadata cannot spoof digest");
+            Reject(() => Payload.Library(dll, Payload.Ref, p.Trace), "不符");
+            ChangeFile(dll, bytes);
+            ChangeFile(rev, Guard.Utf8.GetBytes("not a revision"));
+            ChangeFile(log, Guard.Utf8.GetBytes("unrelated text"));
+            var unknown = Preview(p, Mode.Scan);
+            Check(unknown.Dependencies == 0 && unknown.RefDescription.Contains("未核验") &&
+                      !unknown.RefDescription.Contains("01473"),
+                  "unknown native DLL");
+            Check(!p.Trace.All.Contains("sensitive fixture line"), "do not export raw game log");
+            if (args.Length != 3) return;
+            Reject(() => Payload.Library(Path.Combine(home, "mixed.zip"), Payload.Ref, p.Trace),
+                   "版本与 DLL 不一致");
+            var approved = Payload.Library(args[1], Payload.Ref, p.Trace);
+            var kept = Plan.Build(p, new Options { Mode = Mode.Dependencies, Ref = args[1] });
+            Check(!kept.CanRun && File.ReadAllBytes(dll).SequenceEqual(bytes), "never overwrite an existing DLL");
+            ChangeFile(dll, approved);
+            var hash = Guard.Hash(approved);
+            var actual = RefBuilds.Trusted[hash];
+            Check(RefBuilds.Embedded(approved) == actual, "verified DLL revision marker");
+            ChangeFile(rev, Guard.Utf8.GetBytes(actual));
+            ChangeFile(log, Guard.Utf8.GetBytes(prefix + old + "\r\n"));
+            var conflict = Preview(p, Mode.Scan);
+            Check(conflict.VersionWarning && conflict.Dependencies == 1 &&
+                      conflict.RefDescription.Contains(RefBuilds.Label(actual)) &&
+                      conflict.Results.Any(x => x.Name == "REF 上次运行" && x.Status == "记录不同"),
+                  "DLL before stale log");
+            ChangeFile(log, Guard.Utf8.GetBytes(prefix + actual + "\r\n"));
+            var consistent = Preview(p, Mode.Scan);
+            Check(!consistent.VersionWarning && consistent.Dependencies == 1 &&
+                      consistent.RefDescription.Contains("已核验"),
+                  "all three identities match");
+            Check(Guard.Digest(dll) == hash, "read-only framework checks");
+        }
+
         static void Run(Profile p, string mode, string[] args)
         {
             var home = Path.GetDirectoryName(Path.GetDirectoryName(p.Dir));
             switch (mode)
             {
+            case "rc3":
+                PriorPlayer(p);
+                break;
+            case "framework":
+                Framework(p, home, args);
+                break;
             case "core":
                 Core(p, home);
                 break;

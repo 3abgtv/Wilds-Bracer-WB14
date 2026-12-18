@@ -11,14 +11,21 @@ import subprocess
 import tempfile
 import zipfile
 
+if __package__:
+    from .ref_builds import BUILDS
+else:
+    from ref_builds import BUILDS
+
 ROOT = Path(__file__).resolve().parents[1]
 HERE = ROOT / "tools/installer"
-VERSION = "2.0.0-rc.3"
+VERSION = "2.0.0-rc.3-hotfix.1"
+MANIFEST = "manifest-hotfix.1.json"
 NAME = "WB14-Setup-" + VERSION + "-win-x64"
 PLAYER = "WB14-L0-" + VERSION + ".zip"
-PLAYER_SHA = "1f0ba8db8dce4dacf7f31b9a71f283061910f349a1918cadc2cd26a803cce6c6"
-MANIFEST_SHA = "90d54eeafcd012d39e3d0fcd529d27fe20e21fb8c8668ee75f8b5e0152558f9d"
+PLAYER_SHA = "20b9996da1cdbcfaf64d58f8d395199ac337181b794ba98d53cf8d3405add9a0"
+MANIFEST_SHA = "ae33ba04f0d2f9a8365f21ba56dec0c942ffe862e7c2e5e2a311a50c6f23bafd"
 ASC_INDEX = "7aedef6ff397ffdce44e18f7a013b44192c8474b2f3b12ce9454be7ac84c86cf"
+REF_TABLE = "2cb733587b5a876241b11bc0d4ee9021052862563bf0fa3d0987f018780dd2b2"
 
 
 def sha(data):
@@ -30,13 +37,24 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def framework_table():
+    """Public release tags identify revisions. Only ref_builds approves DLL digests."""
+    tags = (HERE/"ref-nightlies.txt").read_text("ascii").splitlines()
+    trusted = {revision: digest for digest, (_, revision) in BUILDS.items()}
+    require(len(trusted) == len(BUILDS) and trusted.keys() <= {line[6:] for line in tags},
+            "Missing or duplicate trusted REFramework revision")
+    data = "".join(row+" "+trusted.get(row[6:], "-")+"\n" for row in tags).encode("ascii")
+    require(sha(data) == REF_TABLE, "Unexpected REFramework catalog or trust list")
+    return data
+
+
 def inputs(player, manifest):
-    require(player.stat().st_size == 12451380 and sha(player.read_bytes()) == PLAYER_SHA,
-            "Expected the unmodified WB14 L0 rc.3 player ZIP")
+    require(player.stat().st_size == 12452067 and sha(player.read_bytes()) == PLAYER_SHA,
+            "Expected the verified WB14 L0 rc.3 hotfix.1 player ZIP")
     meta = manifest.read_bytes()
-    require(sha(meta) == MANIFEST_SHA, "Expected original rc.3 manifest.json")
+    require(sha(meta) == MANIFEST_SHA, "Expected original "+MANIFEST)
     m = json.loads(meta)
-    require(m["packages"][PLAYER] == PLAYER_SHA and m["version"] == VERSION, "Player mismatch")
+    require(m["packages"][PLAYER] == PLAYER_SHA and m["player_build"] == VERSION, "Player mismatch")
     with zipfile.ZipFile(player) as z:
         require(z.namelist() == sorted(m["files"]) and len(z.namelist()) == 246, "File set mismatch")
         for n in z.namelist():
@@ -82,6 +100,7 @@ def compile_exe(out, player, manifest, harness=None):
     with tempfile.TemporaryDirectory() as td:
         t = Path(td)
         (t/"asc.sha256").write_bytes(asc)
+        (t/"ref.txt").write_bytes(framework_table())
         (t/"wb14.ico").write_bytes(icon())
         # These copies have fixed simple names, even if the supplied path contains a comma.
         (t/"payload.zip").write_bytes(player.read_bytes())
@@ -97,7 +116,7 @@ def compile_exe(out, player, manifest, harness=None):
                "/optimize+", "/warnaserror+", "/debug-", "/out:"+str(out.resolve()),
                "/win32manifest:"+str(HERE/"app.manifest"), "/win32icon:wb14.ico",
                "/resource:asc.sha256,asc.sha256", "/resource:payload.zip,player.zip",
-               "/resource:manifest.json,manifest.json", *flags]
+               "/resource:manifest.json,manifest.json", "/resource:ref.txt,ref.txt", *flags]
         for ref in ("System", "System.Core", "System.Drawing", "System.Windows.Forms", "System.IO.Compression",
                     "System.Web.Extensions", "System.Security"):
             cmd.append("/reference:"+ref+".dll")
@@ -142,4 +161,4 @@ if __name__ == "__main__":
     parser.add_argument("--player", type=Path, required=True)
     parser.add_argument("--manifest", type=Path)
     args = parser.parse_args()
-    make(args.player, args.manifest or args.player.with_name("manifest.json"), ROOT/"dist/installer")
+    make(args.player, args.manifest or args.player.with_name(MANIFEST), ROOT/"dist/installer")

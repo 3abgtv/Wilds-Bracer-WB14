@@ -79,6 +79,10 @@ namespace WB14.Setup
                 string actual = Guard.Digest(path);
                 Guard.Require(actual == c.Before || actual == c.After,
                               "中断后文件被修改，请先保留并核对该文件 " + path);
+                if (c.Before == Payload.InitialMainSha && c.Path == Payload.Main &&
+                    !Guard.Probe(p.BackupPath(c.Before), false))
+                    throw new InvalidDataException(
+                        "原 rc.3 助手的卸载尚未完成。请用 1.0.0 助手先撤回原操作，再升级。");
                 if (c.Before != Guard.Missing && !OriginalInPackage(p, c)) Check(p.BackupPath(c.Before), c.Before);
             }
             return list;

@@ -32,6 +32,7 @@ jobs:
           python -B tests/check_l0_sdk.py
           python -B tests/check_sdk_diagnostics.py
           python -B tests/check_cb07.py
+          python -B tests/check_installer.py --catalog-only
           python -B bench/wb.py existing l0
       - name: Fetch pinned public baseline
         run: |

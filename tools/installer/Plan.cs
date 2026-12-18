@@ -34,7 +34,7 @@ namespace WB14.Setup
         internal string Area, Status, Name, Hint;
         internal Level Level;
     }
-    internal sealed class Plan
+    internal sealed partial class Plan
     {
         internal Profile Context;
         internal Options Options;
@@ -94,6 +94,7 @@ namespace WB14.Setup
                 if (Missing == 245) return "尚未安装 WB14";
                 if (Matches != 245) return "玩家文件需要检查";
                 if (Dependencies != 4) return "玩家包完整，请检查前置";
+                if (VersionWarning) return "文件完整，请核对框架版本记录";
                 return "全部文件核验通过";
             }
         }
@@ -217,6 +218,7 @@ namespace WB14.Setup
                 string hash = Observe(key, Pack.Files[key]);
                 bool absent = hash == Guard.Missing;
                 bool same = hash == Pack.Files[key];
+                bool initial = key == Payload.Main && hash == Payload.InitialMainSha;
                 if (same)
                     Matches++;
                 else if (absent)
@@ -224,13 +226,15 @@ namespace WB14.Setup
                 else
                     Different++;
                 Add("玩家包", key,
-                    same     ? "一致"
-                    : absent ? "缺失"
-                             : "内容不同",
+                    same      ? "一致"
+                    : absent  ? "缺失"
+                    : initial ? "初版 rc.3"
+                              : "内容不同",
                     same ? Level.Good : Level.Problem,
-                    same     ? (owners.ContainsKey(key) ? "由助手管理" : "已有同版本文件，默认保留")
-                    : absent ? "可从内置玩家包补齐"
-                             : "可能是旧版或手动修改。确认后备份再替换。");
+                    same      ? (owners.ContainsKey(key) ? "由助手管理" : "已有同版本文件，默认保留")
+                    : initial ? "缺少盾斧加载修复。请在修复选项允许备份并替换，再安装。"
+                    : absent  ? "可从内置玩家包补齐"
+                              : "可能是旧版或手动修改。确认后备份再替换。");
                 if (Options.Mode != Mode.Install || same) continue;
                 if (!absent && !Options.Replace)
                 {
@@ -247,6 +251,13 @@ namespace WB14.Setup
             if (Options.Mode == Mode.Install && Dependencies != 4)
                 Notes.Add("缺少或未核验的前置见检查结果。安装玩家包并不保证这些前置可用。");
             if (Options.Mode != Mode.Uninstall) return;
+            if (Options.IncludeExisting &&
+                new[] { Payload.Main, Payload.Engine }.Any(k => owners.ContainsKey(k) &&
+                                                                owners[k] != Guard.Missing) &&
+                seen.Any(x => Pack.Files.ContainsKey(x.Key) && !owners.ContainsKey(x.Key) &&
+                              x.Value == Pack.Files[x.Key]))
+                Block(
+                    "本次需要还原升级前的脚本。请取消“包括手动安装”，先按原安装记录恢复，避免单独移除配套资源。");
             // A hand-edited entry point must never be left with its paired
             // engine or associated assets removed by this uninstall.
             if (new[] { Payload.Main, Payload.Engine }.Any(k => seen[k] != Guard.Missing &&
@@ -325,8 +336,8 @@ namespace WB14.Setup
                         Schedule(item, contents[item], "补齐太刀前置");
                 }
             }
-            Library(Payload.Ref, "REFramework", fix ? Options.Ref : null);
-            Library(Payload.D2D, "REFramework-D2D（可选）", fix ? Options.D2D : null);
+            InspectFramework(fix ? Options.Ref : null);
+            InspectD2D(fix ? Options.D2D : null);
             string cfg = Observe(Payload.Config, "LooseFileLoader_Enabled=true");
             var raw =
                 cfg == Guard.Missing ? null : Guard.ReadAll(Context.Destination(Payload.Config), 1024 * 1024);
@@ -345,18 +356,19 @@ namespace WB14.Setup
             if (fix && Changes.Count > 0)
                 Notes.Add("前置只补缺，加载开关按选择修改。卸载 WB14 时保留这些共享项。");
         }
-        private void Library(string key, string title, string source)
+        private void InspectD2D(string source)
         {
-            var hash = Observe(key, key == Payload.Ref ? String.Join(" / ", Payload.RefHashes) : Payload.D2DHash);
+            const string key = Payload.D2D, title = "REFramework-D2D（可选）";
+            var hash = Observe(key, Payload.D2DHash);
             bool missing = hash == Guard.Missing;
             bool known = Payload.Known(key, hash);
             bool other = !missing && !known && Guard.IsNative(Context.Destination(key), true);
             if (known) Dependencies++;
-            var level = known ? Level.Good : other || key == Payload.D2D ? Level.Warning : Level.Problem;
+            var level = known ? Level.Good : Level.Warning;
             string status = known ? "已核验" : missing ? "缺失" : other ? "版本未核验" : "格式异常";
             Add("前置", title, status, level,
                 key + "  ·  " +
-                    (known     ? "文件摘要匹配"
+                    (known     ? "文件摘要匹配 " + hash.Substring(0, 12)
                      : missing ? "可选择本地 DLL 或 ZIP 补齐"
                                : "保留现有 DLL，请按原作者说明核对。"));
             if (String.IsNullOrEmpty(source)) return;
@@ -369,6 +381,8 @@ namespace WB14.Setup
         {
             var text = new StringBuilder();
             text.AppendLine(Context.Root).AppendLine(Summary).AppendLine();
+            if (RefDescription != null) text.AppendLine(RefDescription);
+            if (VersionWarning) text.AppendLine("请检查框架版本记录。以当前磁盘 DLL 为准。");
             foreach (var error in Blocks)
                 text.AppendLine("无法继续　" + error);
             foreach (var note in Notes)

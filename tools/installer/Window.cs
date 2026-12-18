@@ -89,7 +89,7 @@ namespace WB14.Setup
             log = logger;
             payload = pack;
             SuspendLayout();
-            Text = "WB14  ·  安装与卸载助手";
+            Text = "WB14  ·  安装与卸载助手 1.0.1";
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Microsoft YaHei UI", 9.5f);
             small = new Font("Microsoft YaHei UI", 9f);
@@ -220,7 +220,7 @@ namespace WB14.Setup
             TextAt(options, "按需选择本地前置文件。留空时只检查，已存在的前置文件不会被覆盖。", 3, 1, 843, 28,
                    Muted, small);
             SourceRow(options, asc, 36, "太刀 1.15", "https://www.bilibili.com/video/BV12hUAzbEvK/", true);
-            SourceRow(options, refPath, 78, "REFramework", "https://github.com/praydog/REFramework", false);
+            SourceRow(options, refPath, 78, "REFramework", RefBuilds.Source, false);
             SourceRow(options, d2d, 120, "D2D（可选）", "https://github.com/cursey/reframework-d2d", false);
             Check(options, loader, 163, "启用松散文件加载   ·   仅更新 LooseFileLoader_Enabled，先备份配置");
             Check(options, replace, 199, "备份并替换不同的玩家文件   ·   可能包括手动修改的 WB14 脚本");
@@ -313,6 +313,7 @@ namespace WB14.Setup
                         r.Area + "    " + r.Status + Environment.NewLine + r.Name + Environment.NewLine + r.Hint;
                     item.UseItemStyleForSubItems = false;
                     item.SubItems[1].ForeColor = r.Level == Level.Good      ? Teal
+                                                 : r.Level == Level.Info    ? Muted
                                                  : r.Level == Level.Problem ? Red
                                                                             : Warn;
                     files.Items.Add(item);
@@ -472,10 +473,11 @@ namespace WB14.Setup
             heading.Text = last.Title;
             heading.ForeColor = last.Pending || last.Conflicts != 0 ? Red : last.Problems > 0 ? Warn : Teal;
             summary.Text = last.Summary;
-            Busy(false, last.Running         ? "游戏仍在运行，请正常退出后重新检查。"
-                        : last.Pending       ? "需先撤回，再进行新的安装。"
-                        : last.Problems != 0 ? "打开修复选项选择前置与替换范围。"
-                                             : "已完成文件检查。");
+            Busy(false, last.Running          ? "游戏仍在运行，请正常退出后重新检查。"
+                        : last.Pending        ? "需先撤回，再进行新的安装。"
+                        : last.VersionWarning ? "框架版本记录有差异，请双击检查项查看详情。"
+                        : last.Problems != 0  ? "打开修复选项选择前置与替换范围。"
+                                              : "已完成文件检查。");
             SelectTab(0);
             Populate();
         }

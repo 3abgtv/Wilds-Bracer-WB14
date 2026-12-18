@@ -20,6 +20,7 @@ ENTRY = "reframework/autorun/wb14_all_weapons_boost.lua"
 ENGINE = "reframework/autorun/wb14/wp09_engine.lua"
 CUSTOM = "reframework/data/wb14_all_config.json"
 HUD02_SHA = "b892ab9698d1806af9019dd5bbce445186c8c45b5d80706d8e821f64c43cd1e6"
+RC3_SHA = "1f0ba8db8dce4dacf7f31b9a71f283061910f349a1918cadc2cd26a803cce6c6"
 SENTINELS = {CUSTOM: b"personal", "reframework/autorun/other.lua": b"other", "local.dat": b"keep"}
 
 
@@ -42,15 +43,16 @@ def fixture(base, seed, player):
         with zipfile.ZipFile(home/"duplicates.zip", "w") as z:
             z.writestr("first/reframework-d2d.dll", b"one")
             z.writestr("second/reframework-d2d.dll", b"two")
-    if seed in ("partial", "crash", "conflict", "hud02"):
+    if seed in ("partial", "crash", "conflict", "hud02", "rc3"):
+        complete = seed in ("hud02", "rc3")
         with zipfile.ZipFile(player) as z:
             for name in z.namelist():
-                if name == "modinfo.ini" or (name == ENTRY and seed != "hud02"):
+                if name == "modinfo.ini" or (name == ENTRY and not complete):
                     continue
                 dest = game/name
                 setup.require(dest.resolve().is_relative_to(game) and not dest.exists(), name)
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(b"previous" if name == ENGINE and seed != "hud02" else z.read(name))
+                dest.write_bytes(b"previous" if name == ENGINE and not complete else z.read(name))
     if seed == "junction":
         target = base/"outside"
         target.mkdir()
@@ -73,14 +75,40 @@ def snapshot(game):
             for p in game.rglob("*") if p.is_file()}
 
 
+def catalog():
+    """Keep the offline version list separate from the much smaller allowlist."""
+    from tools import build_player
+    table = {}
+    for line in setup.framework_table().decode("ascii").splitlines():
+        number, revision, digest = line.split()
+        setup.require(number not in table and len(number) == 5 and number.isdecimal(), line)
+        table[number] = (revision, digest)
+    setup.require(len(table) == 175 and len({v[0] for v in table.values()}) == len(table), "Duplicate REF identity")
+    setup.require(table["01427"][0].startswith("b47842c4") and table["01428"][0].startswith("d7d59ad1"),
+                  "Wrong #1863 boundary")
+    setup.require({k for k, (_, h) in table.items() if h != "-"} == {"01438", "01473"},
+                  "Unreviewed REFramework DLL")
+    payload = (setup.HERE/"Payload.cs").read_text("utf8")
+    framework = (setup.HERE/"RefBuilds.cs").read_text("utf8")
+    setup.require(setup.VERSION == build_player.PLAYER_BUILD and setup.MANIFEST == build_player.MANIFEST,
+                  "Installer and hosted player differ")
+    setup.require(all(value in payload for value in (setup.VERSION, setup.PLAYER_SHA, setup.MANIFEST_SHA,
+                                                   setup.ASC_INDEX, build_player.ORIGINAL)), "Different EXE pins")
+    setup.require(setup.REF_TABLE in framework, "Different runtime REF catalog")
+    print("PASS offline installer catalog, 175 Nightly identities, 2 verified DLLs and release pins")
+
+
 def check(args):
     setup.require(os.name == "nt" and sys.version_info >= (3, 12), "Use Python 3.12+ on Windows x64")
     player = args.player.resolve()
-    manifest = args.manifest.resolve() if args.manifest else player.with_name("manifest.json")
+    manifest = args.manifest.resolve() if args.manifest else player.with_name(setup.MANIFEST)
     setup.inputs(player, manifest)
     deps = [s.resolve() for s in (args.ascendance, args.ref, args.d2d) if s]
     setup.require(len(deps) in (0, 3), "Provide all three optional dependency inputs or none")
-    cases = ["core", "partial", "crash", "conflict", "junction", "full"]
+    cases = ["core", "framework", "partial", "crash", "conflict", "junction", "full"]
+    if args.rc3:
+        setup.require(setup.sha(args.rc3.read_bytes()) == RC3_SHA, "Unexpected original rc.3 input")
+        cases.insert(1, "rc3")
     if args.hud02:
         setup.require(setup.sha(args.hud02.read_bytes()) == HUD02_SHA, "Unexpected HUD02 input")
         cases.insert(1, "hud02")
@@ -94,19 +122,36 @@ def check(args):
         setup.compile_exe(test, player, manifest, ROOT/"tests/installer/Tests.cs")
         for case in cases:
             base = work/case
-            home, game = fixture(base, case, args.hud02 if case == "hud02" else player)
+            source = {"hud02": args.hud02, "rc3": args.rc3}.get(case, player)
+            home, game = fixture(base, case, source)
+            if case == "rc3":
+                before = snapshot(game)
+            if case == "framework" and deps:
+                # Keep the real DLL but contradict its revision in an isolated archive.
+                if deps[1].suffix.lower() == ".zip":
+                    with zipfile.ZipFile(deps[1]) as archive:
+                        dll, = [archive.read(n) for n in archive.namelist()
+                                if n.lower().split("/")[-1] == "dinput8.dll"]
+                else:
+                    dll = deps[1].read_bytes()
+                with zipfile.ZipFile(home/"mixed.zip", "w") as archive:
+                    archive.writestr("dinput8.dll", dll)
+                    archive.writestr("reframework_revision.txt", "a"*40)
             if case == "hud02":
                 setup.require(len(snapshot(game)) == 933 + len(SENTINELS) + 2, "Unexpected HUD02 runtime files")
                 if deps:
                     subprocess.run([test, home, game, "prepare", *deps], check=True, cwd=base, timeout=240)
                 before = snapshot(game)
             for mode in ([case, "recover"] if case == "crash" else [case]):
-                extra = deps if mode in ("full", "hud02") else []
+                extra = deps if mode in ("full", "hud02", "framework") else []
                 start = time.monotonic()
                 p = subprocess.run([test, home, game, mode, *extra], cwd=base, timeout=420)
                 setup.require(p.returncode == (73 if mode == "crash" else 0), f"{mode} failed ({p.returncode})")
                 print(f"{mode} {time.monotonic()-start:.1f}s", flush=True)
             setup.require(not list(game.rglob("*.tmp")), "Incomplete transaction")
+            if case == "rc3":
+                setup.require(snapshot(game) == before, "rc.3 one-file update restore mismatch")
+                print("PASS original rc.3 upgrade and byte-exact restore", flush=True)
             if case == "hud02":
                 setup.require(snapshot(game) == before, "HUD02 restore mismatch")
                 print("PASS all 933 HUD02 runtime files and fixture sentinels restored", flush=True)
@@ -126,8 +171,13 @@ def check(args):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--player", required=True, type=Path)
-    for flag in ("manifest", "ascendance", "ref", "d2d", "hud02"):
+    select = ap.add_mutually_exclusive_group(required=True)
+    select.add_argument("--player", type=Path)
+    select.add_argument("--catalog-only", action="store_true", help="Offline cross-platform release and REF check")
+    for flag in ("manifest", "ascendance", "ref", "d2d", "hud02", "rc3"):
         ap.add_argument("--"+flag, type=Path)
     ap.add_argument("--preview", action="store_true", help="Also render and verify editable directory UI")
-    check(ap.parse_args())
+    options = ap.parse_args()
+    catalog()
+    if not options.catalog_only:
+        check(options)

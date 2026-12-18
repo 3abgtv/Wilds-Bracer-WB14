@@ -74,6 +74,49 @@ def case(lib, host, engine, first, mode, test, setup=None, before="", **params):
         raise
 
 
+def loader_cases(lib, host, engine=None):
+    """Use Lua's actual file searcher, separately from the preloaded battle fixtures."""
+    scenarios = [
+        ("01427", 9, None), ("01428", 9, None), ("01427", 3, None), ("01427", 10, None),
+        ("cancel", 9, None), ("missing", 9, "reframework/autorun/wb14/wp09_engine.lua"),
+        ("syntax", 9, "Lua search failed"), ("throws", 9, "engine fixture failure"),
+    ]
+    if lib is lua54:
+        scenarios.append(("shadow", 9, "another file shadows"))
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        for i, (mode, first, failure) in enumerate(scenarios):
+            game = root/str(i)
+            file = game/cb.CB
+            file.parent.mkdir(parents=True)
+            path = (game/"reframework/autorun/?.lua").as_posix()
+            base = (game/"?.lua").as_posix()
+            body = engine or STUB
+            if mode == "shadow":
+                other = game/"wb14/wp09_engine.lua"
+                other.parent.mkdir()
+                other.write_text("shadow_executed=true;return {}", "utf8")
+            if mode == "throws":
+                body = 'error("engine fixture failure")'
+            if mode == "syntax":
+                body = "return function ("
+            if mode != "missing":
+                file.write_bytes(("load_calls=load_calls+1\n"+body).encode("utf8"))
+            rt = runtime(lib)
+            g = rt.globals()
+            g.load_calls, g.start_weapon, g.expected_failure = 0, first, failure
+            g.cb_case = g.player_case = g.failure_case = mode
+            g.expected_build = player.PLAYER_BUILD
+            g.initial = base+";"+path
+            g.after_path = g.initial if mode == "01428" else base
+            rt.execute("package.path=initial")
+            g.load_player = rt.execute("return function()\n"+host+"\nend", name="@"+str(game/cb.MAIN))
+            header = MOCK["MOCK_HEADER"].replace("local wpType=10", f"local wpType={first}")
+            rt.execute("\n".join((header, read("references"), "local mod", TICK, read("loader"))),
+                       name="@player/loader-"+mode+".lua")
+    print("PASS", lib.__name__, len(scenarios), "deferred file loads", "real engine" if engine else "test bridge")
+
+
 def replay(lib, host, engine):
     modes = ["hud", "missing", "foreign", "catalog", "no_selector"]
     if engine:
@@ -267,7 +310,8 @@ def integration(path, original):
     with tempfile.TemporaryDirectory() as folder:
         output = player.make(path, original, Path(folder))
         assert output == player.make(path, original, Path(folder))
-        manifest = json.loads((output / "manifest.json").read_bytes())
+        manifest = json.loads((output / player.MANIFEST).read_bytes())
+        assert manifest["player_build"] == player.PLAYER_BUILD and manifest["version"] == player.VERSION
         for name, digest in manifest["packages"].items():
             data = (output / name).read_bytes()
             assert cb.sha(data) == digest
@@ -283,6 +327,7 @@ def integration(path, original):
                 assert all(cb.sha(archive.read(n)) == h for n, h in manifest["after"].items())
                 engine = archive.read(cb.CB).decode()
         print("PASS reproducible player and HUD02 update", manifest["packages"])
+        loader_cases(lua54, player.host().decode(), engine)
         replay(lua54, player.host().decode(), engine)
         player_cases(lua54, player.host().decode(), engine)
         cue_cases(lua54, player.host().decode(), engine)
@@ -360,6 +405,7 @@ def release_check(path, manifest, template):
         assert all(cb.sha(data)==manifest["files"][name] for name,data in files.items())
     else:
         engine = scripts[cb.CB].decode()
+        loader_cases(lua54, scripts[cb.MAIN].decode(), engine)
         replay(lua54, scripts[cb.MAIN].decode(), engine)
         player_cases(lua54, scripts[cb.MAIN].decode(), engine)
         cue_cases(lua54, scripts[cb.MAIN].decode(), engine)
@@ -368,7 +414,7 @@ def release_check(path, manifest, template):
     if template:
         with tempfile.TemporaryDirectory() as tmp:
             output = player.make(path, out=Path(tmp), template=template)
-            result = json.loads((output/"manifest.json").read_bytes())
+            result = json.loads((output/player.MANIFEST).read_bytes())
             assert not manifest or result == manifest
             print("PASS public build", result["packages"])
     else:
@@ -388,6 +434,7 @@ if __name__ == "__main__":
         ap.error("--hud-template requires --release")
     invalid_inputs()
     for lib in (lua51, lua54):
+        loader_cases(lib, player.host().decode())
         mismatched_engines(lib)
         replay(lib, player.host().decode(), None)
         player_cases(lib, player.host().decode(), None)

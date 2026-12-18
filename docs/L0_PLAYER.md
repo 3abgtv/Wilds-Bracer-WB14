@@ -1,4 +1,4 @@
-# WB14 L0 玩家版 2.0.0-rc.3
+# WB14 L0 玩家版 2.0.0-rc.3-hotfix.1
 
 本版把盾斧、操虫棍和完整的 Ascendance Long Sword 1.15 放在同一套切换流程中。新宿主仍在做单人实机验收。下表中的数值是基础值，技能倍率仍由武器处理。
 
@@ -29,15 +29,17 @@ F9 中的“启用 WB14 音效”和“护腕与招式音效”控制声音，�
 
 ## 安装与恢复
 
+本次修复 `wp09.load: module 'wb14.wp09_engine' not found`。部分 REFramework 版本在入口返回后丢失 `autorun` 搜索路径，详见[上游 #1863](https://github.com/praydog/REFramework/pull/1863)。修复版[在入口解析盾斧模块](../src/player/engine_loader.lua)，保留原有 1.5 秒稳定期、宿主归属和版本检查。缺文件时会提示正确路径。与原 rc.3 相比，245 个运行文件中只有统一入口变化。修复后重启游戏，并在 F9 标题确认 `hotfix.1`。详见[版本排查](INSTALLER.md#盾斧加载与框架版本)。
+
 需要匹配当前游戏的 REFramework、完整的 Ascendance Long Sword 1.15 和对应的松散资源加载环境。安装 REFramework D2D 可显示数字以及盾斧专属覆盖层。主量表由 GUI025000 绘制，D2D 不可用时也会尝试显示。L0 包不附带原作者 DLL、PAK、配置或游戏本体。
 
-**Windows 助手安装**　[下载含同版玩家包的安装与卸载助手](https://github.com/OranImp/Wilds-Bracer-WB14/releases/download/v2.0.0-rc.3/WB14-Setup-2.0.0-rc.3-win-x64.zip)。退出游戏后解压运行，可手填目录、浏览或使用 Steam 自动识别。核对检查结果后按需修复，确认前只预览。原作者 1.15 请从[视频说明](https://www.bilibili.com/video/BV12hUAzbEvK/)获取。卸载和错误恢复见[助手说明](INSTALLER.md)。助手和下列手动安装方式选一种。
+**Windows 助手安装**　[下载含同版玩家包的安装与卸载助手](https://github.com/OranImp/Wilds-Bracer-WB14/releases/download/v2.0.0-rc.3/WB14-Setup-2.0.0-rc.3-hotfix.1-win-x64.zip)。退出游戏后解压运行，可手填目录、浏览或使用 Steam 自动识别。核对检查结果后按需修复，确认前只预览。原作者 1.15 请从[视频说明](https://www.bilibili.com/video/BV12hUAzbEvK/)获取。卸载和错误恢复见[助手说明](INSTALLER.md)。助手和下列手动安装方式选一种。
 
 ### 手动安装与恢复
 
 1. 退出游戏，备份现有 WB14 文件、个人配置和模组管理器状态。先在副本上确认能恢复。使用单人环境，保持完整 1.15。不要叠装其他 WB14 入口、独立武器包或 [观察 SDK](L0_SDK.md)。
-2. 在干净环境中使用 `WB14-L0-2.0.0-rc.3.zip`。按包内目录安装 `natives` 与 `reframework`。`modinfo.ini` 只给模组管理器使用。核对同目录的 `manifest.json`。遇到同名第三方文件先停止并核对归属。
-3. 仅当现有环境与指定 HUD02 基线完全一致时，才使用 `WB14-L0-2.0.0-rc.3-HUD02-update.zip`。比对 `before`，备份并成对替换 `reframework/autorun/wb14_all_weapons_boost.lua` 与 `reframework/autorun/wb14/wp09_engine.lua`，再核对 `after`。完整包和差异包二选一。不能把差异包直接覆盖 rc.1、rc.2、CB07 或其他实验版。
+2. 在干净环境中使用 `WB14-L0-2.0.0-rc.3-hotfix.1.zip`。按包内目录安装 `natives` 与 `reframework`。`modinfo.ini` 只给模组管理器使用。核对同目录的 `manifest-hotfix.1.json`。遇到同名第三方文件先停止并核对归属。
+3. 仅当现有环境与指定 HUD02 基线完全一致时，才使用 `WB14-L0-2.0.0-rc.3-hotfix.1-HUD02-update.zip`。比对 `before`，备份并成对替换 `reframework/autorun/wb14_all_weapons_boost.lua` 与 `reframework/autorun/wb14/wp09_engine.lua`，再核对 `after`。完整包和差异包二选一。不能把差异包直接覆盖 rc.1、rc.2、CB07 或其他实验版。
 4. 退出后恢复时，先核对待恢复的文件仍为本轮版本。完整安装按清单还原覆盖项，移除本轮新增且内容未变的文件。差异安装只成对恢复备份并核对 `before`。遇到第三方改动先停下，保留现场。不要覆盖用户设置、存档、太刀 1.15 或其他模组。
 
 rc.3 新增[玩家 SDK](PLAYER_SDK.md)回执接口。始终对照同一份清单的 `after` 检查两个脚本。混用 rc.2、缺失回执接口或归属不明时会拒绝配对。退出后恢复同一批备份，再核对完整的一对。
@@ -85,12 +87,13 @@ python -B build.py --l0-player WB14-AllWeapons-Fluffy.zip --hud-template wp00_eu
 | WB14 v1.2.2-test | `39ae5c6499bdfbb690587a033cc3b86633c7cd614bf1b28e94a6c77e873ee806` |
 | 原始模板 6208 字节 | `44022e1a0596ecafa4c260e2d2d70cf729f92c7a97fb47d3f66733cf80f594a9` |
 
-输出目录 `dist/l0-player/<完整包摘要前 12 位>/` 包含两个包和逐文件校验清单。源码、武器脚本、游戏素材及字体的许可范围见[贡献说明](../CONTRIBUTING.md#开源许可)。构建成功不授予原件再分发权。
+输出目录 `dist/l0-player/<完整包摘要前 12 位>/` 包含完整包、供本地 HUD02 基线使用的更新包和 `manifest-hotfix.1.json`。本次完整包的 SHA-256 前 12 位为 `20b9996da1cd`，本地 HUD02 更新包为 `a6f9a9a14705`。以下实机历史记录中的包摘要指之前的候选。源码、武器脚本、游戏素材及字体的许可范围见[贡献说明](../CONTRIBUTING.md#开源许可)。构建成功不授予原件再分发权。
 
 ## 验收记录与剩余项目
 
 - [自动回归](../tests/check_player.py) 在 Lua 5.1 和 5.4 检查三个起始武器、F9、闪避选择、切换、失效引用、护腕归属、动画切换和虫棍结算。公开 CI 使用 `--release` 检查两份脚本、实际盾斧引擎和 242 个资源，不提供游戏模板。完整包还需要本地核验模板与恢复路径。
-- [观察 SDK](L0_SDK.md) 和玩家版统一为 `2.0.0-rc.3`，诊断窗口也使用该版本号。`build.py --l0-sdk` 只构建观察包，玩家包不加载新观察插件。玩家宿主内保留盾斧需要的私有兼容接口，未向观察插件开放动作或结算写入。
+- [观察 SDK](L0_SDK.md) 和玩家接口保留 `2.0.0-rc.3`，F9 标题显示单独的玩家构建号 `2.0.0-rc.3-hotfix.1`。`build.py --l0-sdk` 只构建观察包，玩家包不加载新观察插件。玩家宿主内保留盾斧需要的私有兼容接口，未向观察插件开放动作或结算写入。
+- [文件加载回归](../tests/player/loader.lua)在真实临时目录覆盖路径重置、预加载之外的正常安装、文件缺失、语法错误、同名遮挡、脚本取消和延迟执行。真实盾斧脚本的模拟已通过。尚待反馈者确认实际游戏环境。
 - [玩家回归](P0_SAFETY.md)共 1,378 次，含 231 次 Z 输入和 171 次虫棍音画检查。[玩家 SDK](PLAYER_SDK.md)接入盾斧手势、剑与斧、虫棍手势和付费大车轮。`python -B tests/check_weapon_sdk.py` 检查许可、拒绝、重入和过期。加 `--release` 使用经核验的盾斧驱动。55 组[盾斧收刀 Z 用例](../tests/player/wp09_draw.lua)分别从三种起始武器进入实际脚本，验证仅靠请求或拔刀无法扣费。
 - 两套本地输入构建的完整包和差异包分别逐字节一致。在副本上演练 HUD02 往返恢复，覆盖 8 个中断点、两类冲突、重复安装与 32 个太刀原件。
 
