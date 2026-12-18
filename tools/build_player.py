@@ -16,6 +16,9 @@ from build import L0_VERSION as VERSION
 from tools import build_cb07 as cb
 from tools import player_registry
 
+PLAYER_BUILD = VERSION + "-hotfix.1"
+MANIFEST = "manifest-hotfix.1.json"
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "dist" / "l0-player"
 MAIN, ENGINE = cb.MAIN, cb.CB
@@ -216,7 +219,9 @@ def host():
     adapters = player_registry.load(VERSION,ROOT)
     if cb.sha(source(NATIVE).encode("utf8")) != NATIVE_SHA:
         raise ValueError("The read-only Ascendance 1.15 adapter has changed")
-    chunks = ["local PLAYER_VERSION=" + json.dumps(VERSION), source("player/header"),
+    chunks = ["local PLAYER_VERSION=" + json.dumps(VERSION),
+              "local PLAYER_BUILD=" + json.dumps(PLAYER_BUILD), source("player/header"),
+              source("player/engine_loader"),
               "local function initialize_runtime()"]
     for name in MODULES:
         body = source(name)
@@ -231,10 +236,14 @@ def host():
                  '                    and cr.handlers[2].label=="dodge_delay" and not mod.driver_input.interested(cmd)'),
             ])
         if name == "core/weapon_host":
+            body = cb.edit(body, [('pcall(require,p.engine_module)', 'pcall(load_player_engine,p.engine_module)')])
             receipt = 'type(e.driver115.owns_receipt)~="function"'
             body = cb.edit(body, [(receipt, receipt + '\n                    or e.wb14_effect_bridge~=mod.arm_events'
                                   '\n                    or type(e.driver115.can_queue)~="function"'
                                   ' or type(e.driver115.blocks_fallback)~="function"')])
+        if name == "ui/menu":
+            assert body.count("tostring(mod.VERSION)") == 3
+            body = body.replace("tostring(mod.VERSION)", "tostring(mod.PLAYER_BUILD)")
         if name == "player/weapon_sdk":
             body = cb.edit(body, [("-- PLAYER_ROUTE_TABLE", player_registry.lua_routes(adapters))])
         if name == "core/config":
@@ -554,7 +563,7 @@ def assemble(donor, original=None, template=None):
     assert cb.sha(files[RESOURCES[1]]) == CATALOG
     files.update(scripts)
     assert not any(p.lower().endswith((".dll", ".pak", ".json", ".toml", ".exe")) for p in files)
-    files["modinfo.ini"] = (f"name=WB14 L0 Player\nversion={VERSION}\nauthor=WB14 contributors\n"
+    files["modinfo.ini"] = (f"name=WB14 L0 Player\nversion={PLAYER_BUILD}\nauthor=WB14 contributors\n"
                             "description=Charge Blade and Insect Glaive. Requires the original Ascendance Long Sword 1.15, REFramework and D2D.\n").encode()
     return files, scripts
 
@@ -574,14 +583,14 @@ def archive(files):
 
 def make(path, original=None, out=OUT, template=None):
     files, scripts = assemble(path, original, template)
-    packages = {f"WB14-L0-{VERSION}.zip": archive(files),
-                f"WB14-L0-{VERSION}-HUD02-update.zip": archive(scripts)}
+    packages = {f"WB14-L0-{PLAYER_BUILD}.zip": archive(files),
+                f"WB14-L0-{PLAYER_BUILD}-HUD02-update.zip": archive(scripts)}
     hashes = cb.hashes(packages)
     folder = out / next(iter(hashes.values()))[:12]
     folder.mkdir(exist_ok=True, parents=True)
-    manifest = dict(version=VERSION, compatible_donors=[cb.HUD_SHA, PUBLIC], required_ascendance=ORIGINAL,
+    manifest = dict(version=VERSION, player_build=PLAYER_BUILD, compatible_donors=[cb.HUD_SHA, PUBLIC], required_ascendance=ORIGINAL,
                     packages=hashes, before=cb.BEFORE, after=cb.hashes(scripts), files=cb.hashes(files))
-    packages["manifest.json"] = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
+    packages[MANIFEST] = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
     for name, blob in packages.items():
         target = folder / name
         if not target.exists():

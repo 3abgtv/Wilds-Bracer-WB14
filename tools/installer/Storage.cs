@@ -46,8 +46,8 @@ namespace WB14.Setup
                     text.AppendLine("无法建立日志 " + ex);
                 }
             }
-            Write("WB14 安装助手 " + Payload.Version + "  |  " + Environment.OSVersion + "  |  CLR " +
-                  Environment.Version + "  |  64 位进程 " + Environment.Is64BitProcess + "  |  " +
+            Write("WB14 安装助手 1.0.1 · 玩家版 " + Payload.Version + "  |  " + Environment.OSVersion +
+                  "  |  CLR " + Environment.Version + "  |  64 位进程 " + Environment.Is64BitProcess + "  |  " +
                   DateTimeOffset.Now.ToString("o"));
         }
         internal void Write(string value)
